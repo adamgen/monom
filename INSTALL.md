@@ -70,7 +70,7 @@ or `already installed` in place of the last two lines, which is also a success. 
 - **The user asks for Homebrew:** install the formula instead of running the one-liner. It installs the same release tarball into Homebrew's prefix and leaves the rc file alone, so run `mnmd install` after it:
 
   ```sh
-  brew install adamgen/tap/monom && mnmd install
+  brew install adamgen/monom/monom && mnmd install
   MONOM_HOME="$(brew --prefix)/opt/monom/libexec"
   ```
 

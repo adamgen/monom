@@ -46,7 +46,7 @@ A build-time constant would be more robust still, but it requires the build to k
 
 ## The Homebrew formula installs the release tarballs; it doesn't build from source
 
-**Chosen:** `./build.sh formula` writes a formula whose `url` is the `monom-<os>-<arch>.tar.gz` release asset for the user's platform, checked against the sha256 from `checksums.txt`. It installs the tarball's `bin/` + `src/` into `libexec` and links `bin/mnmd`. The release workflow pushes it to the `adamgen/homebrew-tap` repository.
+**Chosen:** `./build.sh formula` writes a formula whose `url` is the `monom-<os>-<arch>.tar.gz` release asset for the user's platform, checked against the sha256 from `checksums.txt`. It installs the tarball's `bin/` + `src/` into `libexec` and links `bin/mnmd`. The release workflow pushes it to the `adamgen/homebrew-monom` repository.
 
 **Rejected:** a source formula (`depends_on "go" => :build`, then `./build.sh`), with or without bottles built in CI.
 
