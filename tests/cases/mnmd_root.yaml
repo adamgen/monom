@@ -26,8 +26,14 @@ groups:
         action: enter
         expect: "{repo}/fixtures/zero-config-project"
 
-      - name: a pin that is not a directory is ignored
+      - name: a pin that does not exist is ignored
         env: {_MONOM_PROJECT_ROOT: "{root}/no-such-dir"}
+        input: mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: a pin to a regular file is ignored
+        env: {_MONOM_PROJECT_ROOT: "{root}/monom"}
         input: mnmd root
         action: enter
         expect: "{root}"

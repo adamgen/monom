@@ -181,13 +181,18 @@ groups:
       lib.so.1: {executable: true, content: "\x7fELF"}
     cases:
       - name: without a shebang only lowercase extensionless names that start with a letter or digit register
-        input: mnmd discover; mnmd check
+        input: mnmd discover
         action: enter
-        expect: |
+        stdout: |
           2fa
           db-migrate
           sub_command1
           tool
+
+      - name: check names the rule an unregistered executable failed
+        input: mnmd check
+        action: enter
+        stdout: |
           warning: [root-contents] executable not registered: -tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
           warning: [root-contents] executable not registered: Tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
           warning: [root-contents] executable not registered: lib.so.1 (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
@@ -228,24 +233,38 @@ groups:
       dist/cmd: {executable: true, content: "#!/bin/sh\n"}
       readme: "#!/bin/sh\n"
     cases:
-      - name: hidden, private and dependency entries and non-executables are neither registered nor reported
-        input: mnmd discover; mnmd check
+      - name: hidden, private and dependency entries and non-executables are not registered
+        input: mnmd discover
         action: enter
-        expect: |
-          deploy
-          ✔ 1 commands OK (default discovery)
+        stdout: deploy
 
-  - name: symlinks and declarations
+      - name: hidden, private and dependency entries and non-executables are not reported
+        input: mnmd check
+        action: enter
+        stdout: ✔ 1 commands OK (default discovery)
+
+  - name: symlinks
     files:
-      monom: |
-        tool
-        tool
+      monom: ""
       _impl/tool: {executable: true, content: "#!/bin/sh\n"}
     cases:
-      - name: a symlink to an executable is registered, and a declaration repeated is registered once
+      - name: a symlink to an executable is registered
+        # _impl is private, so the link is the only way in
         input: ln -s _impl/tool tool && mnmd discover
         action: enter
-        expect: tool
+        stdout: tool
+
+  - name: a repeated declaration
+    files:
+      monom: |
+        _impl/tool
+        _impl/tool
+      _impl/tool: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a declaration repeated is registered once
+        input: mnmd discover
+        action: enter
+        stdout: _impl/tool
 
   - name: hide pattern matching
     files:
@@ -265,3 +284,13 @@ groups:
           notes
           scratchpad
           tools/keep
+
+  - name: config hook turning suffix stripping off
+    files:
+      monom: {executable: true, content: "#!/bin/sh\ncase \"$1\" in config) echo 'discover.strip-suffix = false' ;; esac\n"}
+      setup.sh: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a config hook can turn suffix stripping off
+        input: mnmd discover
+        action: enter
+        expect: setup.sh

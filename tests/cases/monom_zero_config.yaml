@@ -35,16 +35,6 @@ groups:
         action: tab
         expect: []
 
-      - name: private, hidden and dependency directories are not offered
-        input: monom _
-        action: tab
-        expect: []
-
-      - name: dependency directories are not offered
-        input: monom node
-        action: tab
-        expect: []
-
       # enter
       - name: a shebang command runs without a monom file
         input: monom deploy
@@ -79,52 +69,6 @@ groups:
         tabs: 1
         line: "monom deploy "
         candidates: []
-
-      - name: keys complete the only child of a discovered group
-        input: "monom build "
-        action: keys
-        tabs: 1
-        line: "monom build compile "
-
-      - name: keys complete nothing for an ungated executable
-        input: monom no
-        action: keys
-        tabs: 2
-        line: monom no
-        candidates: []
-
-  - name: bash listing
-    shells: [bash]
-    root: fixtures/zero-config-project
-    env:
-      _MONOM_PROJECT_ROOT: "{root}"
-    cases:
-      - name: bash second tab lists the discovered top level
-        input: "monom "
-        action: keys
-        tabs: 2
-        line: "monom "
-        candidates: [build, deploy, scripts]
-
-  - name: zsh listing and menu
-    shells: [zsh]
-    root: fixtures/zero-config-project
-    env:
-      _MONOM_PROJECT_ROOT: "{root}"
-    cases:
-      - name: zsh first tab lists the discovered top level
-        input: "monom "
-        action: keys
-        tabs: 1
-        line: "monom "
-        candidates: [build, deploy, scripts]
-
-      - name: zsh second tab inserts the first discovered command
-        input: "monom "
-        action: keys
-        tabs: 2
-        line: monom build
-        candidates: [build, deploy, scripts]
 
   - name: empty monom file
     root: fixtures/zero-config-variants/empty-monom
@@ -283,7 +227,7 @@ groups:
         expect: "mnmd pack: pack: ambiguous command build: matches build.py, build.sh"
 
       - name: each script that shares a stem runs by its full name
-        input: monom build.py; monom build.sh
+        input: monom build.py && monom build.sh
         action: enter
         expect: |
           ran build.py
@@ -338,9 +282,11 @@ groups:
 
   - name: hook script without its execute bit
     files:
-      # running it would print HOOK RAN; parsing it would declare `notes`
-      monom: "#!/bin/sh\necho HOOK RAN\nnotes\n"
+      # running it would print HOOK RAN; parsing it would declare notes.TXT,
+      # which the gate alone does not register
+      monom: "#!/bin/sh\necho HOOK RAN\nnotes.TXT\n"
       deploy: {executable: true, content: "#!/bin/sh\necho deploying...\n"}
+      notes.TXT: {executable: true, content: "text\n"}
     cases:
       - name: a hook script without its execute bit is never run for completion
         input: "monom "

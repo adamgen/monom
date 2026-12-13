@@ -73,16 +73,15 @@ Run everything with `make check`. See `make help` for the full target list. `tes
 
 ### Conventions
 
-- The e2e suite is the declarative cases: `tests/cases/<area>.yaml`, one file per surface (`mnmd_<subcommand>.yaml`, `monom_<area>.yaml`, `mnmd.yaml` for the binary itself), run in bash and zsh by the Go test `TestCases` (`tests/harness/cases_test.go`, run by `make test-cases`). It is the specification of monom's behavior and is independent of the implementation language: the runner only builds `bin/mnmd` with `./build.sh` and drives shells. `tests/harness` is a separate Go module holding the test-only dependencies (yaml.v3, creack/pty, vt10x); the root `go.mod` stays dependency-free, so never add them there. Each case is an `input` line, an `action` (`enter`, `tab`, or `keys` for real Tab presses in an interactive shell in a pseudo-terminal), and the expected result (`expect`, or `line`/`candidates` for keys); the project is a fixture (`root:`) or a temp directory the case declares (`files:`). The harness validates the YAML strictly.
+- The e2e suite is the declarative cases in `tests/cases/<area>.yaml` (`mnmd_<subcommand>.yaml`, `monom_<area>.yaml`, `mnmd.yaml` for the binary itself), run in bash and zsh by `make test-cases`. It is the specification of monom's behavior and makes no reference to the implementation language; `MONOM_TREE` points it at another build. `tests/README.md` holds the schema and the runner. `tests/harness` is a separate Go module for the test-only dependencies: never add them to the root `go.mod`.
 - Go unit tests: `*_test.go`, colocated with the file they test, only for what no case can reach.
-- `TestInstallScript` (`tests/harness/install_test.go`) tests `install.sh` and `build.sh dist` against a local fake release; it is distribution, not monom's CLI surface.
 
 ### What to test where
 
 | What | Tool |
 |---|---|
 | What a user sees after typing a `monom`/`mnmd` line and pressing Enter: stdout and stderr, exit code, error messages | Declarative `enter` case |
-| `mnmd` subcommands called directly, stdin streams (`printf … \| mnmd filter`), files a command writes (`mnmd install; cat .zshrc`), debug logs | Declarative `enter` case, using shell in `input` |
+| `mnmd` subcommands called directly, stdin streams (`printf … \| mnmd filter`), files a command writes (`mnmd install && cat .zshrc`), which debug log was written | Declarative `enter` case, using shell in `input` (one invocation under test per case; see `tests/README.md`) |
 | Env var integration (`_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_CHECK_ROOT_CONTENTS`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`) | Declarative case with `env:` |
 | Completion candidates in a real shell environment | Declarative `tab` case |
 | What the line editor does on Tab (inserted text, listing, zsh menu) | Declarative `keys` case |
@@ -94,9 +93,7 @@ Tests are documentation. When a behavior is subtle, the test name is where you s
 
 ### Fixtures and temp projects
 
-`fixtures/demo-project/` is a complete, runnable example project; point cases at it rather than building an ad-hoc tree. `fixtures/brownfield-project/` routes commands through a command map (`monom-map.json`) beside a native tree command, and `fixtures/map-variants/*` each hold one broken map. `fixtures/hooks-project/` adds a `run` hook (an alias and a deliberate failure) and an empty command group. `fixtures/zero-config-project/` has no monom config file and one executable per discovery-gate outcome, and `fixtures/zero-config-variants/*` are small projects that each have a different monom file (empty, declarations, strict severity, `discover.hide`, suffix stripping, hook scripts). Cases select a fixture with `root:`. A fixture without a monom file resolves to this repository's git root unless the case pins it with `env: {_MONOM_PROJECT_ROOT: "{root}"}`. Fixtures are never written to.
-
-Use `files:` instead of a fixture for a project only one case needs (a single broken `monom-map.json`), and for a project a committed fixture cannot be: outside any project or git repo, holding a `.git` entry, or one the case writes to (`mnmd install`, debug logs). The case runs in a fresh temp directory with exactly those files. Use a fixture when several cases share the project.
+Fixtures are the runnable example projects (`fixtures/demo-project/`, `brownfield-project/`, `hooks-project/`, `zero-config-project/`) and the `zero-config-variants/*` that several cases share; they are never written to. A project only one case or group needs is inline `files:`. `tests/README.md` describes both.
 
 ---
 
@@ -116,7 +113,7 @@ make check    # build + gofmt + go vet + go test + the e2e cases + shellcheck
 Current subcommands: `filter`, `root`, `pack`, `discover`, `check`, `install`, `map`, `version`.
 
 1. Add or update the logic package under `internal/<subcommand>/`; add a `*_test.go` only for edge cases no CLI input reaches
-2. Wire the dispatch in `cmd/mnmd/main.go` and add the subcommand to `usage()`
+2. Wire the dispatch in `cmd/mnmd/main.go`, add the subcommand to `usage()`, and add it to the completion list in `src/monom.bash` and `src/monom.zsh`
 3. Return errors that carry their exit code — use `cli.WrapError` or a type embedding the registry's codes; never call `os.Exit` with a literal
 4. Add or update `tests/cases/mnmd_<subcommand>.yaml` covering stdin, args, stdout, stderr, exit codes, and env var integration
 5. Document the contract in `architecture.md`; if a design alternative was rejected, add a `TRADEOFFS.md` entry in the package

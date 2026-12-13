@@ -17,6 +17,8 @@
 //	    exit: <int>                 # optional, enter only, default 0
 //	    match: exact | normalized   # optional, enter and tab, default exact
 //	    expect: <string> | [list]   # enter and tab: a string for enter, a list for tab
+//	    stdout: <string>            # enter only, instead of expect: the streams apart
+//	    stderr: <string>            # (either omitted means that stream is empty)
 //	    tabs: 1 | 2 | 3             # keys only, required: Tab presses after the input
 //	    line: <string>              # keys only, required: the edit buffer afterwards
 //	    candidates: [list]          # keys only, optional: the listing on screen, as a set
@@ -54,14 +56,18 @@ type Case struct {
 	Files  []File
 	Shells []string
 	// Env is set in the case's shell on top of the scrubbed environment.
-	// "{root}" (the absolute project root) and "{repo}" (the absolute repo
-	// root) are replaced in env values, input, expect, line and file contents.
+	// The placeholders {root}, {repo} and {tree} are expanded by the runner
+	// (tests/README.md, Placeholders).
 	Env    map[string]string
 	Input  string
 	Action string // ActionEnter or ActionTab
 	Expect string // enter and tab; tab candidates are newline-joined
-	Exit   int
-	Match  string // MatchExact or MatchNormalized
+	// Split is set when an enter case gives stdout/stderr instead of expect:
+	// the streams are captured and compared apart.
+	Split          bool
+	Stdout, Stderr string
+	Exit           int
+	Match          string // MatchExact or MatchNormalized
 
 	// Action keys only: an interactive shell in a pseudo-terminal.
 	Tabs            int      // Tab presses after typing Input
@@ -90,7 +96,7 @@ const (
 var (
 	fileKeys      = []string{"root", "files", "shells", "env", "cases", "groups"}
 	groupKeys     = []string{"name", "root", "files", "shells", "env", "cases"}
-	caseKeys      = []string{"name", "files", "input", "action", "env", "exit", "match", "expect", "tabs", "line", "candidates"}
+	caseKeys      = []string{"name", "files", "input", "action", "env", "exit", "match", "expect", "stdout", "stderr", "tabs", "line", "candidates"}
 	fileEntryKeys = []string{"content", "executable"}
 
 	envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -230,7 +236,9 @@ func (l *loader) config(f map[string]*yaml.Node, ctx string, base config) config
 	if r := f["root"]; r != nil {
 		cfg.files = nil
 		cfg.root = l.str(r, ctx, "root", r)
-		if cfg.root != "" {
+		if cfg.root != "" && (filepath.IsAbs(cfg.root) || !filepath.IsLocal(cfg.root)) {
+			l.errorf(r, ctx, "root %q must be a directory inside the repo, relative to its root", cfg.root)
+		} else if cfg.root != "" {
 			if fi, err := os.Stat(filepath.Join(l.repoRoot, cfg.root)); err != nil || !fi.IsDir() {
 				l.errorf(r, ctx, "root %q is not a directory (relative to the repo root)", cfg.root)
 			}
@@ -359,6 +367,19 @@ func (l *loader) expectFields(c *Case, f map[string]*yaml.Node, n *yaml.Node, ct
 	}
 
 	exp := f["expect"]
+	if f["stdout"] != nil || f["stderr"] != nil {
+		switch {
+		case c.Action != ActionEnter:
+			l.errorf(n, ctx, "stdout and stderr apply only to action: enter")
+		case exp != nil:
+			l.errorf(exp, ctx, "give expect (both streams, interleaved) or stdout/stderr, not both")
+		default:
+			c.Split = true
+			c.Stdout = l.stream(f["stdout"], ctx, "stdout")
+			c.Stderr = l.stream(f["stderr"], ctx, "stderr")
+		}
+		return
+	}
 	switch {
 	case exp == nil:
 		l.errorf(n, ctx, "missing required key \"expect\"")
@@ -376,10 +397,22 @@ func (l *loader) expectFields(c *Case, f map[string]*yaml.Node, n *yaml.Node, ct
 	}
 }
 
+// stream returns an expected stream's text; an omitted stream is empty.
+func (l *loader) stream(n *yaml.Node, ctx, key string) string {
+	if n == nil {
+		return ""
+	}
+	if n.Kind != yaml.ScalarNode {
+		l.errorf(n, ctx, "%s must be a string (use a | block for several lines)", key)
+		return ""
+	}
+	return strings.TrimRight(n.Value, "\n")
+}
+
 // keysFields validates tabs, line and candidates for action keys, which
 // takes no expect, exit or match.
 func (l *loader) keysFields(c *Case, f map[string]*yaml.Node, n *yaml.Node, ctx string) {
-	for _, k := range []string{"expect", "exit", "match"} {
+	for _, k := range []string{"expect", "stdout", "stderr", "exit", "match"} {
 		if f[k] != nil {
 			l.errorf(f[k], ctx, "%s does not apply to action: keys (use line and candidates)", k)
 		}
@@ -426,7 +459,7 @@ func (l *loader) files(n *yaml.Node, ctx string) []File {
 		isDir := strings.HasSuffix(p, "/")
 		clean := strings.TrimSuffix(p, "/")
 		switch {
-		case clean == "" || filepath.IsAbs(clean) || filepath.ToSlash(filepath.Clean(clean)) != clean || clean == ".." || strings.HasPrefix(clean, "../"):
+		case clean == "" || clean == "." || filepath.IsAbs(clean) || filepath.ToSlash(filepath.Clean(clean)) != clean || clean == ".." || strings.HasPrefix(clean, "../"):
 			l.errorf(k, ctx, "file path %q must be relative and clean, inside the project", p)
 			continue
 		case seen[clean]:
@@ -457,6 +490,17 @@ func (l *loader) files(n *yaml.Node, ctx string) []File {
 			l.errorf(v, ctx, "file %q must be a string or {content, executable}", p)
 		}
 		out = append(out, file)
+	}
+	// A file cannot also be a directory holding other entries.
+	for _, f := range out {
+		if strings.HasSuffix(f.Path, "/") {
+			continue
+		}
+		for _, g := range out {
+			if strings.HasPrefix(g.Path, f.Path+"/") {
+				l.errorf(n, ctx, "file %q cannot also hold %q", f.Path, g.Path)
+			}
+		}
 	}
 	return out
 }

@@ -116,15 +116,15 @@ type ptySession struct {
 }
 
 // startPTY starts an interactive shell set up like a user's rc: cd into
-// root (absolute), source repo's src/monom (zsh: after compinit), and waits
+// root (absolute), source tree's src/monom (zsh: after compinit), and waits
 // for the first prompt.
-func startPTY(t *testing.T, repo, root, sh, compdump string, extraEnv []string) *ptySession {
+func startPTY(t *testing.T, tree, root, sh, compdump string, extraEnv []string) *ptySession {
 	t.Helper()
 	home := t.TempDir()
 	dir := shQuote(root)
-	src := shQuote(filepath.Join(repo, "src", "monom"))
+	src := shQuote(filepath.Join(tree, "src", "monom"))
 	env := []string{
-		"HOME=" + home, casePath(repo), "TERM=xterm", "LANG=C.UTF-8",
+		"HOME=" + home, casePath(tree), "TERM=xterm", "LANG=C.UTF-8",
 		fmt.Sprintf("COLUMNS=%d", ptyCols), fmt.Sprintf("LINES=%d", ptyRows),
 	}
 	env = append(env, extraEnv...)
@@ -314,10 +314,10 @@ func indent(s, prefix string) string {
 }
 
 // runKeysCase runs one action: keys case.
-func runKeysCase(t *testing.T, repo, compdump string, c Case, sh string) {
-	dir := caseDir(t, repo, c)
-	x := expander(repo, dir)
-	s := startPTY(t, repo, dir, sh, compdump, caseEnv(x, c))
+func runKeysCase(t *testing.T, repo, tree, compdump string, c Case, sh string) {
+	dir := caseDir(t, repo, tree, c)
+	x := expander(repo, tree, dir)
+	s := startPTY(t, tree, dir, sh, compdump, caseEnv(x, c))
 	line := s.press(x(c.Input), c.Tabs)
 	wantLine := x(c.WantLine)
 	screen := s.screen()
@@ -327,7 +327,11 @@ func runKeysCase(t *testing.T, repo, compdump string, c Case, sh string) {
 	if line != wantLine {
 		problems = append(problems, "line differs")
 	}
-	want := asSet(c.Candidates)
+	var want []string
+	for _, w := range c.Candidates {
+		want = append(want, x(w))
+	}
+	want = asSet(want)
 	if c.CheckCandidates && strings.Join(want, "\n") != strings.Join(got, "\n") {
 		problems = append(problems, "candidates differ")
 	}

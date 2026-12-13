@@ -10,6 +10,10 @@
 //	make test-cases                                        # every file
 //	CASES=tests/cases/monom_run.yaml make test-cases       # one file
 //	cd tests/harness && go test -count=1 -run 'TestCases/monom_run/' .
+//
+// MONOM_TREE=/path runs the cases against another implementation instead of
+// building this one: a directory laid out like a release (bin/mnmd and
+// src/monom), its mnmd stamped with CaseVersion.
 package harness
 
 import (
@@ -52,10 +56,39 @@ func repoRoot(t *testing.T) string {
 	return repo
 }
 
+// implTree returns the directory whose bin/mnmd and src/monom the cases run:
+// $MONOM_TREE when set, otherwise the repo after building bin/mnmd the one
+// way the project builds it, stamped with CaseVersion.
+func implTree(t *testing.T, repo string) string {
+	t.Helper()
+	if tree := os.Getenv("MONOM_TREE"); tree != "" {
+		abs, err := filepath.Abs(tree)
+		if err == nil {
+			abs, err = filepath.EvalSymlinks(abs)
+		}
+		if err != nil {
+			t.Fatalf("MONOM_TREE: %v", err)
+		}
+		for _, p := range []string{"bin/mnmd", "src/monom"} {
+			if _, err := os.Stat(filepath.Join(abs, p)); err != nil {
+				t.Fatalf("MONOM_TREE: %v", err)
+			}
+		}
+		return abs
+	}
+	build := exec.Command("./build.sh")
+	build.Dir = repo
+	build.Env = append(os.Environ(), "VERSION="+CaseVersion)
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("could not build mnmd: %v\n%s", err, out)
+	}
+	return repo
+}
+
 // caseDir returns the directory a case runs in: its fixture, or, for a
 // `files:` case, a fresh temporary directory (symlinks resolved, as mnmd
 // prints it) holding the case's files.
-func caseDir(t *testing.T, repo string, c Case) string {
+func caseDir(t *testing.T, repo, tree string, c Case) string {
 	t.Helper()
 	if c.Files == nil {
 		return filepath.Join(repo, c.Root)
@@ -64,7 +97,7 @@ func caseDir(t *testing.T, repo string, c Case) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := expander(repo, dir)
+	x := expander(repo, tree, dir)
 	for _, f := range c.Files {
 		p := filepath.Join(dir, filepath.FromSlash(f.Path))
 		if strings.HasSuffix(f.Path, "/") {
@@ -87,9 +120,9 @@ func caseDir(t *testing.T, repo string, c Case) string {
 	return dir
 }
 
-// expander replaces the placeholders {root} and {repo}.
-func expander(repo, dir string) func(string) string {
-	r := strings.NewReplacer("{root}", dir, "{repo}", repo)
+// expander replaces the placeholders {root}, {repo} and {tree}.
+func expander(repo, tree, dir string) func(string) string {
+	r := strings.NewReplacer("{root}", dir, "{repo}", repo, "{tree}", tree)
 	return r.Replace
 }
 
@@ -111,15 +144,7 @@ var scrubbedEnv = []string{"_MONOM_PROJECT_ROOT", "_MONOM_USER_CONFIG", "MONOM_D
 
 func TestCases(t *testing.T) {
 	repo := repoRoot(t)
-
-	// Build bin/mnmd, which src/monom calls, the one way the project builds
-	// it, stamped with a fixed version the cases can expect.
-	build := exec.Command("./build.sh")
-	build.Dir = repo
-	build.Env = append(os.Environ(), "VERSION="+CaseVersion)
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("could not build mnmd: %v\n%s", err, out)
-	}
+	tree := implTree(t, repo)
 
 	files := caseFiles(t, repo)
 	loaded := make([][]Case, len(files))
@@ -156,10 +181,10 @@ func TestCases(t *testing.T) {
 								if _, err := exec.LookPath(sh); err != nil {
 									t.Skipf("%s not available", sh)
 								}
-								runKeysCase(t, repo, compdump, c, sh)
+								runKeysCase(t, repo, tree, compdump, c, sh)
 								return
 							}
-							runCase(t, repo, c, sh)
+							runCase(t, repo, tree, c, sh)
 						})
 					}
 				})
@@ -207,27 +232,27 @@ func caseFiles(t *testing.T, repo string) []string {
 	return files
 }
 
-func runCase(t *testing.T, repo string, c Case, sh string) {
+func runCase(t *testing.T, repo, tree string, c Case, sh string) {
 	shellPath, err := exec.LookPath(sh)
 	if err != nil {
 		t.Skipf("%s not available", sh)
 	}
 
-	dir := caseDir(t, repo, c)
-	x := expander(repo, dir)
+	dir := caseDir(t, repo, tree, c)
+	x := expander(repo, tree, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), caseTimeout)
 	defer cancel()
-	script := caseScript(repo, dir, c, sh)
+	script := caseScript(tree, x, dir, c, sh)
 	args := []string{"--norc", "--noprofile", "-c", script}
 	if sh == "zsh" {
 		args = []string{"--no-rcs", "-c", script}
 	}
 	cmd := exec.CommandContext(ctx, shellPath, args...)
-	cmd.Env = append(cleanEnv(repo), caseEnv(x, c)...)
+	cmd.Env = append(cleanEnv(tree), caseEnv(x, c)...)
 
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
-	if c.Action == ActionEnter {
+	if c.Action == ActionEnter && !c.Split {
 		cmd.Stderr = &out // what the user sees: stdout and stderr interleaved
 	} else {
 		cmd.Stderr = &stderr
@@ -244,6 +269,12 @@ func runCase(t *testing.T, repo string, c Case, sh string) {
 	want := normalize(x(c.Expect), c.Match, c.Action)
 	got := normalize(out.String(), c.Match, c.Action)
 	errText := strings.TrimRight(stderr.String(), "\n")
+	if c.Split {
+		// Compared as one labelled text, so a failure shows both streams.
+		want = "[stdout]\n" + normalize(x(c.Stdout), c.Match, c.Action) + "\n[stderr]\n" + normalize(x(c.Stderr), c.Match, c.Action)
+		got = "[stdout]\n" + got + "\n[stderr]\n" + normalize(errText, c.Match, c.Action)
+		errText = ""
+	}
 
 	var problems []string
 	if want != got {
@@ -270,8 +301,7 @@ func runCase(t *testing.T, repo string, c Case, sh string) {
 
 // caseScript builds what a case runs inside a fresh shell: cd into the
 // project root, source src/monom exactly as a user's rc file does, then act.
-func caseScript(repo, dir string, c Case, sh string) string {
-	x := expander(repo, dir)
+func caseScript(tree string, x func(string) string, dir string, c Case, sh string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "cd %s || exit 97\n", shQuote(dir))
 	if sh == "zsh" && c.Action == ActionTab {
@@ -279,7 +309,7 @@ func caseScript(repo, dir string, c Case, sh string) string {
 		// registers the real completion functions in $_comps.
 		b.WriteString("autoload -Uz compinit && compinit -D -u\n")
 	}
-	fmt.Fprintf(&b, "source %s\n", shQuote(filepath.Join(repo, "src", "monom")))
+	fmt.Fprintf(&b, "source %s\n", shQuote(filepath.Join(tree, "src", "monom")))
 	if c.Action == ActionEnter {
 		b.WriteString(x(c.Input) + "\n")
 		return b.String()
@@ -317,8 +347,8 @@ func envLine(c Case) string {
 	return "  env:    " + strings.Join(kv, " ") + "\n"
 }
 
-func cleanEnv(repo string) []string {
-	env := []string{casePath(repo)}
+func cleanEnv(tree string) []string {
+	env := []string{casePath(tree)}
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if name != "PATH" && !contains(scrubbedEnv, name) {
@@ -331,8 +361,8 @@ func cleanEnv(repo string) []string {
 // casePath puts the repo's bin/ first on PATH, as install.sh's
 // ~/.local/bin/mnmd link does for a user, so hook scripts can run `mnmd`:
 // the mnmd() function src/monom defines does not reach their subprocesses.
-func casePath(repo string) string {
-	return "PATH=" + filepath.Join(repo, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
+func casePath(tree string) string {
+	return "PATH=" + filepath.Join(tree, "bin") + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
 var spaceRun = regexp.MustCompile(`[[:space:]]+`)

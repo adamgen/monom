@@ -72,17 +72,6 @@ groups:
         action: tab
         expect: []
 
-  - name: a file without the execute bit
-    files:
-      monom: ""
-      tool: "#!/bin/sh\necho tool\n"
-    cases:
-      - name: a file without the execute bit is not run
-        input: monom tool
-        action: enter
-        exit: 1
-        expect: "mnmd pack: pack: command is not executable: {root}/tool"
-
   # fixtures/hooks-project: `run` aliases `dbm` to `db migrate`, fails for
   # `explode`, and answers `virt` with the group signal; `empty/` is a group
   # with no commands.
@@ -122,3 +111,75 @@ groups:
         input: "monom "
         action: tab
         expect: [db, explode, release, virt]
+
+  - name: executed command
+    files:
+      monom: ""
+      fail: {executable: true, content: "#!/bin/sh\necho failing >&2\nexit 5\n"}
+      bye: {executable: true, content: "#!/bin/sh\ncd /\nexit 0\n"}
+      rel: {executable: true, content: "#!/bin/sh\necho ran rel in \"$PWD\"\n"}
+      upper: {executable: true, content: "#!/bin/sh\ntr a-z A-Z\n"}
+    cases:
+      - name: the executed command's exit status is monom's
+        input: monom fail
+        action: enter
+        exit: 5
+        stderr: failing
+
+      - name: a command cannot exit or change directory in the calling shell
+        input: monom bye && monom bye && pwd
+        action: enter
+        stdout: "{root}"
+
+      - name: monom resolves the project from a subdirectory and runs the command there
+        input: mkdir sub && cd sub && monom rel
+        action: enter
+        stdout: ran rel in {root}/sub
+
+      - name: the command reads the caller's stdin
+        input: echo hi | monom upper
+        action: enter
+        stdout: HI
+
+  - name: run hook statuses
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in run) shift
+            case "$1" in
+              seven) echo nope >&2; exit 7 ;;
+              grp)   echo ignored; exit 3 ;;
+              fast)  echo tools lint fast ;;
+            esac ;;
+          esac
+      tools/lint/fast: {executable: true, content: "#!/bin/sh\necho ran tools/lint/fast\n"}
+    cases:
+      - name: a run hook failing with another code surfaces that code
+        input: monom seven
+        action: enter
+        exit: 7
+        stderr: |
+          monom: run hook failed (exit 7)
+          nope
+
+      - name: run hook output is ignored on the group signal
+        input: monom grp
+        action: enter
+        exit: 1
+        stderr: "monom: 'grp' is a command group"
+
+      - name: a run hook can grow one token into three
+        input: monom fast
+        action: enter
+        stdout: ran tools/lint/fast
+
+  - name: a pinned root
+    root: fixtures/demo-project
+    env: {_MONOM_PROJECT_ROOT: "{root}"}
+    cases:
+      - name: a pinned root runs its commands from any directory
+        input: cd / && monom infra cloud deploy
+        action: enter
+        expect: deploying to cloud...

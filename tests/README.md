@@ -2,7 +2,11 @@
 
 `make check` runs everything: `go vet`, Go unit tests, the declarative cases, and shellcheck. `make help` lists the narrower targets.
 
-The declarative cases are the end-to-end suite and the specification of monom's behavior. They say nothing about the implementation language: the runner builds `bin/mnmd` with `./build.sh`, sources `src/monom` into real shells and compares what a user would see. Any implementation of monom can be held to them.
+The declarative cases are the end-to-end suite and the specification of monom's behavior. They say nothing about the implementation language: the runner builds `bin/mnmd` with `./build.sh`, sources `src/monom` into real shells and compares what a user would see. To hold another implementation to them, point `MONOM_TREE` at a directory laid out like a release, with `bin/mnmd` (stamped `v0.0.0-cases`) and `src/monom`; the runner then skips the build:
+
+```sh
+MONOM_TREE=/path/to/other-build make test-cases
+```
 
 | The test is… | Write a… | Where |
 | --- | --- | --- |
@@ -10,7 +14,7 @@ The declarative cases are the end-to-end suite and the specification of monom's 
 | an internal edge case no CLI input can reach | Go unit test | `*_test.go` next to the code |
 | `install.sh` and `build.sh dist` against a fake release | `TestInstallScript` | `tests/harness/install_test.go` |
 
-An `enter` case's `input` is a shell line, so a case can pipe stdin into `mnmd filter`, chain commands with `;`, or `cat` a file a command wrote. Don't test that something merely exists (a function, a completion registration): the cases that use it already fail without it.
+An `enter` case's `input` is a shell line, but each case tests **one** `monom` or `mnmd` invocation. Shell around it is only for what the schema cannot say: setup `files:` can't do (`cd`, `ln -s`, `chmod`), feeding stdin (`printf … | mnmd filter`), and reading back what the command wrote (`mnmd install && cat .zshrc`). Join steps with `&&`, never `;`: the case's exit status is the last command's, so a `;` hides a failure before it. Two invocations are two cases. Don't test that something merely exists (a function, a completion registration): the cases that use it already fail without it.
 
 ---
 
@@ -104,7 +108,8 @@ A **keys** case (from `tests/cases/monom_keys.yaml`):
 | `name` | yes | What the behavior is. Unique within the file; it becomes the test function name. |
 | `input` | yes | The CLI line as typed. Quote it when whitespace matters: for tab, `"monom infra "` (drill into `infra`) and `monom infra` (complete the word `infra`) are different cases. |
 | `action` | yes | `enter` runs the line. `tab` calls the completion function for the end of the line. `keys` types the line into an interactive shell and presses Tab. |
-| `expect` | enter, tab | For **enter**, a string with what the user sees. Use a `\|` block scalar for several lines; trailing newlines are dropped, and `""` means no output. For **tab**, a list of candidates, with `[]` for none. Candidates are always read as strings, so `[yes, 10]` means the words `yes` and `10`. |
+| `expect` | enter (or `stdout`/`stderr`), tab | For **enter**, a string with what the user sees. Use a `\|` block scalar for several lines; trailing newlines are dropped, and `""` means no output. For **tab**, a list of candidates, with `[]` for none. Candidates are always read as strings, so `[yes, 10]` means the words `yes` and `10`. |
+| `stdout`, `stderr` | no | enter only, instead of `expect`: each stream on its own. An omitted one is expected empty. Use them whenever which stream a line goes to is part of the contract. |
 | `exit` | no | enter only. The expected exit status, 0–255. Defaults to `0`, so a command that fails has to say so. |
 | `match` | no | enter and tab. `exact` (the default) or `normalized`. |
 | `env` | no | Merged over the group's (or suite's) `env`, name by name. |
@@ -113,7 +118,9 @@ A **keys** case (from `tests/cases/monom_keys.yaml`):
 | `line` | keys | The line editor's buffer afterwards, compared exactly. Quote it to keep a trailing space. |
 | `candidates` | no | keys only. The completion listing on screen, compared as a set; `[]` means nothing is listed. Omit it to check only `line`. |
 
-Validation is strict, and happens before any test runs. Unknown keys, missing required keys, duplicate case names, a bad `action`/`match`/`exit`/`tabs`/shell, an `env` that isn't a `NAME: string` mapping, a key that doesn't apply to the action (e.g. `expect` on a keys case), a `root` that is not a directory, `root` and `files` at the same level, a `files` path that is absolute or leaves the project, and an `expect` of the wrong shape each fail `TestCases` under `invalid case files:`, one `<file>:<line>: [group "<g>": ]case "<name>": <problem>` line per problem. Every problem in every selected file is listed, not just the first.
+Message text is exact, so a case freezes the wording it expects. Expect only text monom itself composes, never a message from the language runtime or the OS (a decoder's error, a syscall's `not a directory`): a second implementation could not reproduce it.
+
+Validation is strict, and happens before any test runs. Unknown keys, missing required keys, duplicate case names, a bad `action`/`match`/`exit`/`tabs`/shell, an `env` that isn't a `NAME: string` mapping, a key that doesn't apply to the action (e.g. `expect` on a keys case), a `root` that is not a directory inside the repo, `root` and `files` at the same level, a `files` path that is absolute, `.` or leaves the project, a file that another path would need as a directory, `expect` together with `stdout`/`stderr`, and an `expect` of the wrong shape each fail `TestCases` under `invalid case files:`, one `<file>:<line>: [group "<g>": ]case "<name>": <problem>` line per problem. Every problem in every selected file is listed, not just the first.
 
 ### Temp projects (`files`)
 
@@ -132,15 +139,17 @@ Validation is strict, and happens before any test runs. Unknown keys, missing re
   expect: 'mnmd map: key "complete" at "db" is reserved for future per-command hooks'
 ```
 
-`files: {}` is an empty directory outside any project or git repository, which is how the "no project root" cases get one. Prefer a fixture when several cases share a project; use `files:` for a project only one case needs, or one a committed fixture can't be: outside the repo, with a `.git` entry, or written to by the case.
+`files: {}` is an empty directory outside any project or git repository, which is how the "no project root" cases get one; this assumes no `monom` file or `.git` in the system temp directory's parents.
+
+Fixtures are the runnable example projects (`demo-project`, `brownfield-project`, `hooks-project`, `zero-config-project`) and the `zero-config-variants/*` several case files share. Everything else is inline `files:`: a project only one case or group needs, and one a fixture can't be (outside the repo, with a `.git` entry, or written to by the case).
 
 ### Placeholders
 
-`{root}` (the absolute project root: the fixture, or the temp directory) and `{repo}` (the absolute repository root) are replaced in `input`, `expect`, `line`, `env` values, and `files` contents. Quote a value that starts with one: `expect: "{root}/release"`, since YAML reads a bare `{` as a mapping.
+`{root}` (the absolute project root: the fixture, or the temp directory), `{repo}` (the absolute repository root) and `{tree}` (the implementation under test: `{repo}`, or `MONOM_TREE`) are replaced in `input`, `expect`, `stdout`, `stderr`, `line`, `candidates`, `env` values, and `files` contents. Use `{tree}` for paths of the implementation (`source "{tree}/src/monom"`), `{repo}` for fixtures. Quote a value that starts with one: `expect: "{root}/release"`, since YAML reads a bare `{` as a mapping.
 
 ### Environment
 
-Every case starts from your environment with the monom variables removed (`_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`, `MONOM_CHECK_ROOT_CONTENTS`); keys cases start from an almost empty one. In both, the repo's `bin/` comes first on `PATH`, as `install.sh`'s `~/.local/bin/mnmd` link does for a user, so a fixture's hook script can run `mnmd` (the `mnmd()` function `src/monom` defines does not reach a hook's subprocess). `env:` adds variables on top, at the suite, group or case level:
+Every case starts from your environment with the monom variables removed (`_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`, `MONOM_CHECK_ROOT_CONTENTS`); keys cases start from an almost empty one. In both, the tree's `bin/` comes first on `PATH`, as `install.sh`'s `~/.local/bin/mnmd` link does for a user, so a fixture's hook script can run `mnmd` (the `mnmd()` function `src/monom` defines does not reach a hook's subprocess). `env:` adds variables on top, at the suite, group or case level:
 
 ```yaml
 groups:
@@ -170,7 +179,7 @@ Values are strings and are set literally, apart from the [placeholders](#placeho
 
 - The harness is its own Go module, `tests/harness` (`github.com/adamgen/monom/tests/harness`), with its own `go.mod`/`go.sum` for its test-only dependencies: `gopkg.in/yaml.v3`, `github.com/creack/pty` and `github.com/hinshun/vt10x`. The root `go.mod` has no dependencies. It doesn't import the root module either; it only builds and runs `bin/mnmd` and `src/monom`.
 - `tests/harness/testcases.go` loads and validates the YAML with `gopkg.in/yaml.v3`. If any selected file is invalid, `TestCases` fails before running a single case.
-- `tests/harness/cases_test.go` is the runner. It first builds `bin/mnmd` with `./build.sh` and `VERSION=v0.0.0-cases`, because `src/monom` calls it; `mnmd.yaml` expects that version. Then it runs each case with `os/exec` in `bash --norc --noprofile -c` or `zsh --no-rcs -c`. It strips `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE` and `MONOM_CHECK_ROOT_CONTENTS` from the environment, and each shell run times out after 30 seconds.
+- `tests/harness/cases_test.go` is the runner. Unless `MONOM_TREE` is set, it first builds `bin/mnmd` with `./build.sh` and `VERSION=v0.0.0-cases`, because `src/monom` calls it; `mnmd.yaml` expects that version. The build overwrites the checkout's `bin/mnmd`. Then it runs each case with `os/exec` in `bash --norc --noprofile -c` or `zsh --no-rcs -c`. It strips `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE` and `MONOM_CHECK_ROOT_CONTENTS` from the environment, and each shell run times out after 30 seconds.
 - The Tab press is performed by two embedded shell snippets: `tests/harness/testdata/tab.bash`, which shellcheck lints, and `testdata/tab.zsh`. The runner assigns the typed line to `_case_line` before either one runs.
 - `keys` cases use the session helper in `tests/harness/pty_test.go` (see above).
 - Go never crosses a module boundary with `./...`, so `go build`, `go vet` and `go test ./...` at the root don't touch the harness. `make test-cases` runs `go test -count=1 ./...` inside `tests/harness`: the loader's unit tests, `TestCases` and `TestInstallScript`, once each. `-count=1` matters because the shells, `src/monom` and `bin/mnmd` are invisible to Go's test cache; if you run `go test` in the harness yourself, pass it too.
@@ -197,7 +206,7 @@ Behavior differs between the shells here, so put shell-specific expectations in 
 
 ### What is compared
 
-- **enter:** stdout and stderr interleaved, which is what a terminal shows, plus the exit status.
+- **enter:** with `expect`, stdout and stderr interleaved, which is what a terminal shows; with `stdout`/`stderr`, each stream apart. Plus the exit status. Interleaving depends on when each stream is flushed, so a case whose output mixes both streams should use `stdout`/`stderr`.
 - **keys:** `line`, exactly, and `candidates` when given, as a set.
 - **tab:** the candidates the completion function offers, one per line. Both sides are sorted before comparing, because display order belongs to the shell. A tab case also fails if completion writes anything to stderr or exits non-zero, since completion must never be noisy mid-typing.
   - In bash, the candidates are `COMPREPLY` after calling the function that `complete -p <word>` names, with `COMP_WORDS`, `COMP_CWORD`, and `COMP_LINE` set the way readline sets them.

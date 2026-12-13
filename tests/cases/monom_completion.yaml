@@ -62,7 +62,16 @@ groups:
     root: fixtures/zero-config-variants/hook-bad-path
     cases:
       - name: a path with a space from the complete hook is never offered
-        # its only path is `bad path/x`; mnmd check reports it
+        # its only path is `bad path/x`
         input: "monom "
         action: tab
         expect: []
+
+  - name: complete hook paths beside one with a space
+    files:
+      monom: {executable: true, content: "#!/bin/sh\ncase \"$1\" in complete) echo 'bad path/x'; echo ok/run ;; esac\n"}
+    cases:
+      - name: a path with a space is dropped and the others are still offered
+        input: "monom "
+        action: tab
+        expect: [ok]

@@ -4,8 +4,10 @@
 # command path; Tab stays silent. An absent hook leaves the global alone.
 #
 # Each group's project prints `release` from `complete`. The global log, when
-# set, is {root}/global.log. `mnmd root` runs before the hook resolves, so the
-# line that tells the logs apart is mnmd's `dispatch: args=(pack release)`.
+# set, is {root}/global.log. The cases assert which log a run writes to, never
+# what a log line says: the line text is a diagnostic, not a contract. A log
+# can be written before the hook resolves, so "which log is in effect" is
+# asserted by running twice and seeing which file grows.
 
 shells: [bash, zsh]
 
@@ -24,15 +26,19 @@ groups:
     cases:
       - name: the hook path overrides the global log for the shell and mnmd
         env: {MONOM_DEBUG_LOG: "{root}/global.log"}
-        input: monom release; grep -l 'args=(pack release)' *.log; grep -c 'effective MONOM_DEBUG_LOG={root}/local.log' local.log
+        input: |-
+          monom release >/dev/null
+          g=$(wc -c < global.log); l=$(wc -c < local.log)
+          mnmd root >/dev/null && monom release >/dev/null
+          [ "$(wc -c < local.log)" -gt "$l" ] && echo local grew
+          [ "$(wc -c < global.log)" -eq "$g" ] && echo global unchanged
         action: enter
         expect: |
-          ran release
-          local.log
-          1
+          local grew
+          global unchanged
 
       - name: the hook path turns logging on when the global log is unset
-        input: monom release; grep -l 'args=(pack release)' *.log
+        input: monom release && ls *.log
         action: enter
         expect: |
           ran release
@@ -45,14 +51,14 @@ groups:
     cases:
       - name: without a debug hook the global log is used
         env: {MONOM_DEBUG_LOG: "{root}/global.log"}
-        input: monom release; grep -l 'args=(pack release)' *.log
+        input: monom release && ls *.log
         action: enter
         expect: |
           ran release
           global.log
 
       - name: without a debug hook or a global log nothing is written
-        input: monom release; ls
+        input: monom release && ls
         action: enter
         expect: |
           ran release
@@ -73,13 +79,16 @@ groups:
       release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
     cases:
       - name: multiline output warns, keeps the global log and still runs the command
-        input: monom release; grep -l 'args=(pack release)' *.log; grep -c 'debug hook printed multiline output' global.log
+        input: |-
+          monom release
+          g=$(wc -c < global.log)
+          monom release 2>/dev/null >/dev/null
+          [ "$(wc -c < global.log)" -gt "$g" ] && ls *.log
         action: enter
         expect: |
           monom: ignoring debug hook: multiline output
           ran release
           global.log
-          1
 
       - name: multiline output is silent on Tab
         input: "monom "
@@ -100,13 +109,15 @@ groups:
       release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
     cases:
       - name: an unwritable path warns, keeps the global log, creates nothing and still runs the command
-        input: monom release; grep -l 'args=(pack release)' *.log; grep -c 'debug hook path not writable' global.log; ls
+        input: |-
+          monom release
+          g=$(wc -c < global.log)
+          monom release 2>/dev/null >/dev/null
+          [ "$(wc -c < global.log)" -gt "$g" ] && ls
         action: enter
         expect: |
           monom: ignoring debug hook: path not writable: {root}/no-such-dir/debug.log
           ran release
-          global.log
-          1
           global.log
           monom
           release
@@ -116,15 +127,38 @@ groups:
         action: tab
         expect: [release]
 
+  - name: empty hook output
+    env: {MONOM_DEBUG_LOG: "{root}/global.log"}
+    files:
+      monom: {executable: true, content: "#!/bin/sh\ncase \"$1\" in complete) echo release ;; debug) ;; esac\n"}
+      release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
+    cases:
+      - name: an empty debug hook leaves the global log in use
+        input: |-
+          monom release
+          g=$(wc -c < global.log)
+          monom release >/dev/null
+          [ "$(wc -c < global.log)" -gt "$g" ] && ls *.log
+        action: enter
+        expect: |
+          ran release
+          global.log
+
   - name: debug log
     files: {monom: ""}
     cases:
-      - name: mnmd appends one timestamped line per event to MONOM_DEBUG_LOG
+      - name: mnmd appends lines prefixed with a [HH:MM:SS] timestamp to MONOM_DEBUG_LOG
         env: {MONOM_DEBUG_LOG: "{root}/debug.log"}
         input: |-
-          mnmd root >/dev/null; mnmd root >/dev/null; grep -c '^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\] \[mnmd\] dispatch: args=(root)$' debug.log
+          mnmd root >/dev/null
+          n=$(wc -l < debug.log)
+          mnmd root >/dev/null
+          [ "$(wc -l < debug.log)" -gt "$n" ] && echo appended
+          grep -qv '^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\] ' debug.log || echo every line timestamped
         action: enter
-        expect: "2"
+        expect: |
+          appended
+          every line timestamped
 
       - name: an unwritable MONOM_DEBUG_LOG is ignored silently
         env: {MONOM_DEBUG_LOG: /no/such/dir/debug.log}

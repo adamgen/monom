@@ -349,6 +349,9 @@ groups:
       dir/: content
       n: [1]
       m: {content: x, executable: maybe, mode: 7}
+      .: x
+      f: x
+      f/g: x
     cases:
       - {name: b, input: x, action: enter, expect: ""}
   - name: not a mapping
@@ -365,5 +368,55 @@ groups:
 		"executable must be true or false",
 		`unknown key "mode"`,
 		"files must be a mapping of path: content",
+		`file path "." must be relative`,
+		`file "f" cannot also hold "f/g"`,
+	)
+}
+
+func TestLoad_RootStaysInsideTheRepo(t *testing.T) {
+	wantErrors(t, `
+groups:
+  - name: up
+    root: ../elsewhere
+    cases:
+      - {name: a, input: x, action: enter, expect: ""}
+  - name: abs
+    root: /tmp
+    cases:
+      - {name: b, input: x, action: enter, expect: ""}
+`,
+		`root "../elsewhere" must be a directory inside the repo`,
+		`root "/tmp" must be a directory inside the repo`,
+	)
+}
+
+func TestLoad_StdoutAndStderrReplaceExpect(t *testing.T) {
+	cases, err := load(t, `
+root: fixture
+cases:
+  - {name: both, input: x, action: enter, stdout: "out\n", stderr: err}
+  - {name: one, input: x, action: enter, stderr: err}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := cases[0]; !c.Split || c.Stdout != "out" || c.Stderr != "err" {
+		t.Errorf("both: %+v", c)
+	}
+	if c := cases[1]; !c.Split || c.Stdout != "" || c.Stderr != "err" {
+		t.Errorf("an omitted stream must be expected empty: %+v", c)
+	}
+	wantErrors(t, `
+root: fixture
+cases:
+  - {name: a, input: x, action: enter, expect: x, stdout: x}
+  - {name: b, input: x, action: tab, stdout: x}
+  - {name: c, input: x, action: keys, tabs: 1, line: x, stderr: x}
+  - {name: d, input: x, action: enter, stdout: [x]}
+`,
+		"give expect (both streams, interleaved) or stdout/stderr, not both",
+		"stdout and stderr apply only to action: enter",
+		"stderr does not apply to action: keys",
+		"stdout must be a string",
 	)
 }

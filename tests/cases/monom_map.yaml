@@ -13,6 +13,11 @@ cases:
     action: enter
     expect: ran scripts/legacy/run_migrations.sh
 
+  - name: a string-form command runs its target
+    input: monom release
+    action: enter
+    expect: ran tools/make_release.sh
+
   - name: an object-form command runs its target
     input: monom deploy
     action: enter

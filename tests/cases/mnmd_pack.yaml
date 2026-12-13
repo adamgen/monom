@@ -61,10 +61,6 @@ groups:
         action: enter
         expect: "{root}/tools/lint.bash"
 
-      - name: an exact path wins over a stem
-        input: mnmd pack deploy.sh
-        action: enter
-        expect: "{root}/deploy.sh"
 
       - name: a stem two scripts share is ambiguous
         input: mnmd pack build
@@ -82,6 +78,15 @@ groups:
         action: enter
         exit: 1
         expect: "mnmd pack: pack: command is not executable: {root}/tool"
+
+      - name: an exact path wins over a stem
+        files:
+          monom: ""
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          deploy.sh: {executable: true, content: "#!/bin/sh\n"}
+        input: mnmd pack deploy
+        action: enter
+        expect: "{root}/deploy"
 
       - name: without a project root pack fails
         files: {}

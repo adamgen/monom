@@ -41,9 +41,6 @@ jobs:
           go mod download
           (cd tests/harness && go mod download)
 
-      # fmt-check (gofmt, both modules) + vet (both modules) + go test +
-      # the e2e YAML cases (incl. real-keypress PTY cases in bash
-      # and zsh) + shellcheck.
       - name: make check
         run: make check
 

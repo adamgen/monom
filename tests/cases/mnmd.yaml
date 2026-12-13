@@ -7,19 +7,19 @@ root: fixtures/demo-project
 shells: [bash, zsh]
 
 cases:
-  - name: no subcommand prints usage and fails
+  - name: no subcommand prints usage on stderr and fails
     input: mnmd
     action: enter
     exit: 1
-    expect: |
+    stderr: |
       usage: mnmd <subcommand> [args...]
       subcommands: filter, root, pack, discover, check, install, map, version
 
-  - name: an unknown subcommand is named, then usage
+  - name: an unknown subcommand is named before the usage
     input: mnmd bogus
     action: enter
     exit: 1
-    expect: |
+    stderr: |
       mnmd: unknown subcommand "bogus"
       usage: mnmd <subcommand> [args...]
       subcommands: filter, root, pack, discover, check, install, map, version
@@ -37,23 +37,14 @@ cases:
   - name: without the shell integration a subcommand first hints at mnmd install on stderr
     input: env -u MONOM_ACTIVE mnmd root
     action: enter
-    expect: |
-      hint: run 'mnmd install' to activate shell integration
-      {root}
-
-  - name: the hint never reaches stdout
-    input: env -u MONOM_ACTIVE mnmd root 2>/dev/null
-    action: enter
-    expect: "{root}"
+    stdout: "{root}"
+    stderr: "hint: run 'mnmd install' to activate shell integration"
 
   - name: the hint does not change the exit code
-    input: env -u MONOM_ACTIVE mnmd
+    input: env -u MONOM_ACTIVE mnmd >/dev/null 2>&1
     action: enter
     exit: 1
-    expect: |
-      hint: run 'mnmd install' to activate shell integration
-      usage: mnmd <subcommand> [args...]
-      subcommands: filter, root, pack, discover, check, install, map, version
+    expect: ""
 
   - name: sourcing src/monom prints nothing and activates the shell integration
     # the runner sourced it before this line; any output would show here
