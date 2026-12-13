@@ -24,6 +24,15 @@ curl -fsSL https://monom.dev/install.sh | bash
 
 [`install.sh`](install.sh) is about 50 lines; read it first. It downloads the `mnmd` release tarball for your OS and CPU from [GitHub releases](https://github.com/adamgen/monom/releases), checks its sha256 against the release's `checksums.txt`, unpacks it into `~/.local/share/monom`, links `~/.local/bin/mnmd`, and runs `mnmd install` to add one `source` line to your rc file (never twice). No sudo. Re-running it upgrades; `MONOM_VERSION=v1.2.3` pins a release. monom.dev serves the repo's file as is; `https://raw.githubusercontent.com/adamgen/monom/main/install.sh` is the same script if monom.dev is unreachable.
 
+Or with Homebrew, on the same platforms:
+
+```sh
+brew install adamgen/tap/monom
+mnmd install
+```
+
+The formula installs the same release tarball into Homebrew's prefix; `mnmd install` adds the `source` line, pointing at Homebrew's `opt/monom` path so it survives `brew upgrade`. Update with `brew upgrade monom`.
+
 **No release for your platform, or working on monom?** Build from a checkout (needs Go 1.24+, no make):
 
 ```sh

@@ -223,3 +223,84 @@ func TestResolveSrcMonom_sibling_path(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// fakeHomebrew lays out a Homebrew prefix the way `brew install` leaves it:
+// the keg in Cellar/monom/<version>, the binary linked into bin/ by a
+// relative symlink straight into the keg, and opt/monom linked to the keg
+// when withOpt is set. It returns the prefix (symlinks resolved) and bin/mnmd.
+func fakeHomebrew(t *testing.T, version string, withOpt bool) (prefix, exe string) {
+	t.Helper()
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keg := filepath.Join(prefix, "Cellar", "monom", version)
+	for _, d := range []string{"libexec/bin", "libexec/src"} {
+		if err := os.MkdirAll(filepath.Join(keg, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(keg, "libexec/bin/mnmd"), nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"bin", "opt"} {
+		if err := os.Mkdir(filepath.Join(prefix, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exe = filepath.Join(prefix, "bin", "mnmd")
+	if err := os.Symlink("../Cellar/monom/"+version+"/libexec/bin/mnmd", exe); err != nil {
+		t.Fatal(err)
+	}
+	if withOpt {
+		if err := os.Symlink("../Cellar/monom/"+version, filepath.Join(prefix, "opt", "monom")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return prefix, exe
+}
+
+func TestResolveSrcMonom_homebrew_keg_uses_opt_path_that_survives_upgrades(t *testing.T) {
+	prefix, exe := fakeHomebrew(t, "0.1.0", true)
+	got, err := resolveSrcMonom(exe)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := filepath.Join(prefix, "opt", "monom", "libexec", "src", "monom")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestResolveSrcMonom_homebrew_keg_without_opt_link_keeps_keg_path(t *testing.T) {
+	prefix, exe := fakeHomebrew(t, "0.1.0", false)
+	got, err := resolveSrcMonom(exe)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := filepath.Join(prefix, "Cellar", "monom", "0.1.0", "libexec", "src", "monom")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestResolveSrcMonom_homebrew_keg_not_linked_from_opt_keeps_keg_path(t *testing.T) {
+	// An older keg still on disk while opt points at the newer one.
+	prefix, _ := fakeHomebrew(t, "0.2.0", true)
+	old := filepath.Join(prefix, "Cellar", "monom", "0.1.0", "libexec", "bin")
+	if err := os.MkdirAll(old, 0755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(old, "mnmd")
+	if err := os.WriteFile(exe, nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveSrcMonom(exe)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := filepath.Join(prefix, "Cellar", "monom", "0.1.0", "libexec", "src", "monom")
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

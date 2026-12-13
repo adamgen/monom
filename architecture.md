@@ -277,7 +277,7 @@ A missing or unparsable map file is a loud error (exit 1, stderr): a config that
 
 ### `mnmd install`
 
-Activates the shell integration. Detects the user's shell from `$SHELL`, resolves the absolute path to `src/monom` relative to the running binary, selects the rc/profile file (`~/.zshrc` for zsh; `~/.bash_profile` for bash, falling back to `~/.bashrc`), and appends `source "<path>"` if no non-comment line already references that path. Idempotent: a second run prints `already installed` and changes nothing. Exits non-zero for any shell other than bash or zsh.
+Activates the shell integration. Detects the user's shell from `$SHELL`, resolves the absolute path to `src/monom` relative to the running binary (symlinks resolved; inside a Homebrew keg, `<prefix>/Cellar/<formula>/<version>/...` becomes the stable `<prefix>/opt/<formula>/...` when that opt link points at the keg), selects the rc/profile file (`~/.zshrc` for zsh; `~/.bash_profile` for bash, falling back to `~/.bashrc`), and appends `source "<path>"` if no non-comment line already references that path. Idempotent: a second run prints `already installed` and changes nothing. Exits non-zero for any shell other than bash or zsh.
 
 ```
 $ mnmd install
@@ -303,13 +303,14 @@ Stdout is unaffected, so `$(mnmd pack ...)` and the completion pipe are not poll
 
 ## Distribution
 
-Three files at the repo root turn the source into an installed monom. None of them is runtime: they run before `mnmd` exists.
+These files turn the source into an installed monom. None of them is runtime: they run before `mnmd` exists.
 
 - **`build.sh`** is the only place that compiles `mnmd`: `./build.sh` builds `bin/mnmd` for the host, `./build.sh dist <dir>` cross-compiles linux and darwin × amd64 and arm64 (`CGO_ENABLED=0`) into `monom-<os>-<arch>.tar.gz` plus `checksums.txt`. Each tarball holds `monom-<os>-<arch>/{bin/mnmd,src/monom,src/monom.bash,src/monom.zsh,README.md}`, the `<root>/bin` + `<root>/src` layout `mnmd install` resolves against. It builds only `./cmd/mnmd` from the dependency-free root module. `make build` calls it.
-- **`.github/workflows/release.yml`** runs on a `v*` tag: the full CI (`ci.yml` via `workflow_call`), then `build.sh dist`, then a GitHub Release with those files.
+- **`.github/workflows/release.yml`** runs on a `v*` tag: the full CI (`ci.yml` via `workflow_call`), then `build.sh dist`, then a GitHub Release with those files. For a stable tag (no `-` suffix, not a draft) it then writes `./build.sh formula <tag> dist` into `Formula/monom.rb` of the `adamgen/homebrew-tap` repository, using the `HOMEBREW_TAP_TOKEN` secret; without the secret it warns and skips.
+- **The Homebrew formula** comes from `./build.sh formula <tag> <dir>`, which prints it with the sums from `<dir>/checksums.txt`. It installs the same release tarballs `install.sh` does: the tarball for the user's OS and CPU, unpacked into `libexec` (keeping `bin/` + `src/` together), with `bin/mnmd` linked onto `PATH`. It doesn't touch rc files; its caveats tell the user to run `mnmd install`. `brew install adamgen/tap/monom` installs it. CI's `homebrew-macos` job installs it from a local tap with real Homebrew and runs its `brew test`.
 - **`install.sh`** is what `curl -fsSL https://monom.dev/install.sh | bash` runs. The site doesn't keep a copy: `site/scripts/prerender.mjs` copies the repo-root file into the build output, `site/public/_headers` serves it as `text/plain`, and CI checks the built file is byte-identical. The GitHub raw URL of the same file is the fallback. It downloads `monom-<os>-<arch>.tar.gz` from `releases/latest/download/` (or `releases/download/$MONOM_VERSION/`), verifies it against `checksums.txt`, installs the tree into `~/.local/share/monom`, links `~/.local/bin/mnmd`, and runs `mnmd install`. It stays about 50 lines on purpose, so it can be read before it's piped to bash: no source build, no wget, no env overrides beyond `MONOM_VERSION` and the test-only `MONOM_DOWNLOAD_BASE`. Without a tarball for the platform it fails and points at the README, which explains building from a checkout with `./build.sh`.
 
-The asset names are the contract between the release workflow and `install.sh`: they carry no version, so `releases/latest/download/<name>` resolves without the GitHub API. `tests/harness/install_test.go` runs `install.sh` against `build.sh dist` output served over HTTP, with no Go on PATH, and checks the checksum-mismatch and no-release failures.
+The asset names are the contract between the release workflow, `install.sh` and the formula: they carry no version, so `releases/latest/download/<name>` resolves without the GitHub API. `tests/harness/install_test.go` runs `install.sh` against `build.sh dist` output served over HTTP, with no Go on PATH, and checks the checksum-mismatch and no-release failures.
 
 ---
 
