@@ -103,6 +103,7 @@ jobs:
       # adamgen/tap/monom` reads. Skipped for prereleases and drafts, whose
       # tarballs aren't the ones users should get. HOMEBREW_TAP_TOKEN is a
       # fine-grained token with Contents read/write on that repository only.
+      # The tap may be empty: the first run creates main with the formula.
       - name: Update the Homebrew tap
         if: ${{ !contains(github.ref_name, '-') && !(github.event_name == 'workflow_dispatch' && inputs.draft) }}
         env:
@@ -126,4 +127,4 @@ jobs:
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "monom ${TAG#v}"
-          git push origin HEAD
+          git push origin HEAD:main
