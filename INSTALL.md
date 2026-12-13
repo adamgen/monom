@@ -67,6 +67,14 @@ or `already installed` in place of the last two lines, which is also a success. 
   git clone https://github.com/adamgen/monom "$MONOM_HOME" && cd "$MONOM_HOME" && ./build.sh && bin/mnmd install
   ```
 
+- **The user asks for Homebrew:** install the formula instead of running the one-liner. It installs the same release tarball into Homebrew's prefix and leaves the rc file alone, so run `mnmd install` after it:
+
+  ```sh
+  brew install adamgen/tap/monom && mnmd install
+  MONOM_HOME="$(brew --prefix)/opt/monom/libexec"
+  ```
+
+  The rc line it writes points at `$(brew --prefix)/opt/monom/libexec/src/monom`, not into `Cellar/monom/<version>`; a `Cellar` path would break after `brew upgrade`. Don't also run `install.sh`: two installs both add a `source` line.
 - **The user already has a monom checkout wired up:** don't install a second copy. Update it with `git pull && ./build.sh` there, and skip to step 4.
 - **`mnmd install` failed** (for example `unsupported shell`): see step 2 and *Troubleshooting*. The files are installed; only the rc line is missing.
 
@@ -138,8 +146,8 @@ If they plan to build their own CLI next, a project needs no config at all: any 
 
 ## Updating
 
-Re-run the one-liner; it replaces `bin/` and `src/` and leaves the rc line alone. `MONOM_VERSION=v1.2.3` pins a release. For a checkout: `git pull && ./build.sh`.
+Re-run the one-liner; it replaces `bin/` and `src/` and leaves the rc line alone. `MONOM_VERSION=v1.2.3` pins a release. For a checkout: `git pull && ./build.sh`. For Homebrew: `brew upgrade monom`.
 
 ## Uninstalling
 
-Remove the `source ".../src/monom"` line from the rc file, then delete `~/.local/share/monom` (or the checkout) and the `~/.local/bin/mnmd` link. Ask the user before deleting anything.
+Remove the `source ".../src/monom"` line from the rc file, then delete `~/.local/share/monom` (or the checkout) and the `~/.local/bin/mnmd` link. For Homebrew, remove the line and run `brew uninstall monom`. Ask the user before deleting anything.
