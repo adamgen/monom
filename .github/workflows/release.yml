@@ -4,7 +4,7 @@ name: Release
 # (amd64, arm64) with build.sh, and publishes monom-<os>-<arch>.tar.gz plus
 # checksums.txt as a GitHub Release. install.sh downloads exactly these assets
 # (releases/latest/download/<name>), so the names must not change. For a
-# stable tag it then writes the Homebrew formula into adamgen/homebrew-tap.
+# stable tag it then writes the Homebrew formula into adamgen/homebrew-monom.
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #
@@ -99,8 +99,8 @@ jobs:
           [[ "$TAG" == *-* ]] && flags+=(--prerelease)
           gh release create "$TAG" "${flags[@]}" dist/*
 
-      # Writes Formula/monom.rb in adamgen/homebrew-tap, which `brew install
-      # adamgen/tap/monom` reads. Skipped for prereleases and drafts, whose
+      # Writes Formula/monom.rb in adamgen/homebrew-monom, which `brew install
+      # adamgen/monom/monom` reads. Skipped for prereleases and drafts, whose
       # tarballs aren't the ones users should get. HOMEBREW_TAP_TOKEN is a
       # fine-grained token with Contents read/write on that repository only.
       # The tap may be empty: the first run creates main with the formula.
@@ -110,12 +110,12 @@ jobs:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so adamgen/homebrew-tap was not updated to $TAG"
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, so adamgen/homebrew-monom was not updated to $TAG"
             exit 0
           fi
           ./build.sh formula "$TAG" dist > "$RUNNER_TEMP/monom.rb"
-          tap="$RUNNER_TEMP/homebrew-tap"
-          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/adamgen/homebrew-tap" "$tap"
+          tap="$RUNNER_TEMP/homebrew-monom"
+          git clone --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/adamgen/homebrew-monom" "$tap"
           mkdir -p "$tap/Formula"
           cp "$RUNNER_TEMP/monom.rb" "$tap/Formula/monom.rb"
           cd "$tap"

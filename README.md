@@ -27,7 +27,7 @@ curl -fsSL https://monom.dev/install.sh | bash
 Or with Homebrew, on the same platforms:
 
 ```sh
-brew install adamgen/tap/monom
+brew install adamgen/monom/monom
 mnmd install
 ```
 

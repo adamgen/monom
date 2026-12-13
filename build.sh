@@ -92,7 +92,7 @@ dist() {
 # formula <tag> <dir> — the Homebrew formula for release <tag>, on stdout. It
 # installs the release tarball for the user's platform (the same file
 # install.sh installs) into libexec and links bin/mnmd. The release workflow
-# pushes it to the adamgen/homebrew-tap repository as Formula/monom.rb.
+# pushes it to the adamgen/homebrew-monom repository as Formula/monom.rb.
 formula() {
   local tag="$1" dir="$2" target
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "formula: '$tag' is not a version tag like v1.2.3"
