@@ -1,0 +1,76 @@
+# `mnmd install`: picks the rc file from $SHELL (~/.zshrc for zsh;
+# ~/.bash_profile for bash when it exists, else ~/.bashrc) and appends one
+# `source` line for the src/monom beside the running binary, here
+# {repo}/src/monom. HOME is the case's temp directory.
+# install.sh, which downloads a release and then runs this, is tested by
+# TestInstallScript (tests/harness/install_test.go).
+
+shells: [bash, zsh]
+files: {}
+env:
+  HOME: "{root}"
+
+cases:
+  - name: zsh gets a source line in .zshrc
+    env: {SHELL: /bin/zsh}
+    input: mnmd install; cat .zshrc
+    action: enter
+    expect: |
+      added to {root}/.zshrc
+      restart your shell or run: source {root}/.zshrc
+      source "{repo}/src/monom"
+
+  - name: a second install changes nothing
+    env: {SHELL: /bin/zsh}
+    input: mnmd install >/dev/null; mnmd install; cat .zshrc
+    action: enter
+    expect: |
+      already installed
+      source "{repo}/src/monom"
+
+  - name: without the shell integration install gives no hint
+    env: {SHELL: /bin/zsh}
+    input: env -u MONOM_ACTIVE mnmd install >/dev/null
+    action: enter
+    expect: ""
+
+  - name: bash without a .bash_profile uses .bashrc, starting a new line after unterminated content
+    env: {SHELL: /bin/bash}
+    files:
+      .bashrc: "# mine"
+    input: mnmd install; cat .bashrc
+    action: enter
+    expect: |
+      added to {root}/.bashrc
+      restart your shell or run: source {root}/.bashrc
+      # mine
+      source "{repo}/src/monom"
+
+  - name: bash with a .bash_profile uses it, and a commented-out source line does not count
+    env: {SHELL: /usr/local/bin/bash}
+    files:
+      .bash_profile: |
+        # source "{repo}/src/monom"
+    input: mnmd install; cat .bash_profile; ls -A
+    action: enter
+    expect: |
+      added to {root}/.bash_profile
+      restart your shell or run: source {root}/.bash_profile
+      # source "{repo}/src/monom"
+      source "{repo}/src/monom"
+      .bash_profile
+
+  - name: any other shell is refused and nothing is written
+    env: {SHELL: /usr/bin/fish}
+    input: mnmd install; echo "exit $?"; ls -A
+    action: enter
+    expect: |
+      mnmd install: unsupported shell: "/usr/bin/fish" (only zsh and bash are supported)
+      exit 1
+
+  - name: an unset SHELL is refused
+    env: {SHELL: ""}
+    input: mnmd install
+    action: enter
+    exit: 1
+    expect: 'mnmd install: unsupported shell: "" (only zsh and bash are supported)'

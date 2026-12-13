@@ -1,0 +1,62 @@
+# The mnmd binary itself: usage, version, and the activation nudge.
+# Sourcing src/monom exports MONOM_ACTIVE=1, so these cases call the binary
+# with `env -u MONOM_ACTIVE` where the nudge is the point; `env` runs the
+# mnmd on PATH, the repo's bin/mnmd. The runner builds it with VERSION=v0.0.0-cases.
+
+root: fixtures/demo-project
+shells: [bash, zsh]
+
+cases:
+  - name: no subcommand prints usage and fails
+    input: mnmd
+    action: enter
+    exit: 1
+    expect: |
+      usage: mnmd <subcommand> [args...]
+      subcommands: filter, root, pack, discover, check, install, map, version
+
+  - name: an unknown subcommand is named, then usage
+    input: mnmd bogus
+    action: enter
+    exit: 1
+    expect: |
+      mnmd: unknown subcommand "bogus"
+      usage: mnmd <subcommand> [args...]
+      subcommands: filter, root, pack, discover, check, install, map, version
+
+  - name: version prints the stamped version and nothing else, even without the shell integration
+    input: env -u MONOM_ACTIVE mnmd version
+    action: enter
+    expect: v0.0.0-cases
+
+  - name: --version is an alias for version
+    input: env -u MONOM_ACTIVE mnmd --version
+    action: enter
+    expect: v0.0.0-cases
+
+  - name: without the shell integration a subcommand first hints at mnmd install on stderr
+    input: env -u MONOM_ACTIVE mnmd root
+    action: enter
+    expect: |
+      hint: run 'mnmd install' to activate shell integration
+      {root}
+
+  - name: the hint never reaches stdout
+    input: env -u MONOM_ACTIVE mnmd root 2>/dev/null
+    action: enter
+    expect: "{root}"
+
+  - name: the hint does not change the exit code
+    input: env -u MONOM_ACTIVE mnmd
+    action: enter
+    exit: 1
+    expect: |
+      hint: run 'mnmd install' to activate shell integration
+      usage: mnmd <subcommand> [args...]
+      subcommands: filter, root, pack, discover, check, install, map, version
+
+  - name: sourcing src/monom prints nothing and activates the shell integration
+    # the runner sourced it before this line; any output would show here
+    input: echo "MONOM_ACTIVE=$MONOM_ACTIVE"
+    action: enter
+    expect: MONOM_ACTIVE=1

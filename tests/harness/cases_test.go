@@ -35,6 +35,72 @@ var (
 	zshTab string
 )
 
+// CaseVersion is the version bin/mnmd is stamped with for the cases.
+const CaseVersion = "v0.0.0-cases"
+
+// repoRoot is the repository root with symlinks resolved, so {repo} matches
+// the paths mnmd prints.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	repo, err := filepath.Abs("../..")
+	if err == nil {
+		repo, err = filepath.EvalSymlinks(repo)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// caseDir returns the directory a case runs in: its fixture, or, for a
+// `files:` case, a fresh temporary directory (symlinks resolved, as mnmd
+// prints it) holding the case's files.
+func caseDir(t *testing.T, repo string, c Case) string {
+	t.Helper()
+	if c.Files == nil {
+		return filepath.Join(repo, c.Root)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := expander(repo, dir)
+	for _, f := range c.Files {
+		p := filepath.Join(dir, filepath.FromSlash(f.Path))
+		if strings.HasSuffix(f.Path, "/") {
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		mode := os.FileMode(0o644)
+		if f.Executable {
+			mode = 0o755
+		}
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(x(f.Content)), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// expander replaces the placeholders {root} and {repo}.
+func expander(repo, dir string) func(string) string {
+	r := strings.NewReplacer("{root}", dir, "{repo}", repo)
+	return r.Replace
+}
+
+// rootLabel names a case's root in failure reports.
+func rootLabel(c Case) string {
+	if c.Files != nil {
+		return fmt.Sprintf("files: (%d entries, in a temp dir)", len(c.Files))
+	}
+	return c.Root
+}
+
 // caseTimeout bounds one shell run, so a hanging case fails instead of
 // stalling the suite.
 const caseTimeout = 30 * time.Second
@@ -44,14 +110,13 @@ const caseTimeout = 30 * time.Second
 var scrubbedEnv = []string{"_MONOM_PROJECT_ROOT", "_MONOM_USER_CONFIG", "MONOM_DEBUG_LOG", "MONOM_ACTIVE", "MONOM_CHECK_ROOT_CONTENTS"}
 
 func TestCases(t *testing.T) {
-	repo, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := repoRoot(t)
 
-	// Same as the shUnit2 suites: compile bin/mnmd, which src/monom calls.
-	build := exec.Command("go", "build", "-o", filepath.Join(repo, "bin", "mnmd"), "./cmd/mnmd")
+	// Build bin/mnmd, which src/monom calls, the one way the project builds
+	// it, stamped with a fixed version the cases can expect.
+	build := exec.Command("./build.sh")
 	build.Dir = repo
+	build.Env = append(os.Environ(), "VERSION="+CaseVersion)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("could not build mnmd: %v\n%s", err, out)
 	}
@@ -148,14 +213,17 @@ func runCase(t *testing.T, repo string, c Case, sh string) {
 		t.Skipf("%s not available", sh)
 	}
 
+	dir := caseDir(t, repo, c)
+	x := expander(repo, dir)
 	ctx, cancel := context.WithTimeout(context.Background(), caseTimeout)
 	defer cancel()
-	args := []string{"--norc", "--noprofile", "-c", caseScript(repo, c, sh)}
+	script := caseScript(repo, dir, c, sh)
+	args := []string{"--norc", "--noprofile", "-c", script}
 	if sh == "zsh" {
-		args = []string{"--no-rcs", "-c", caseScript(repo, c, sh)}
+		args = []string{"--no-rcs", "-c", script}
 	}
 	cmd := exec.CommandContext(ctx, shellPath, args...)
-	cmd.Env = append(cleanEnv(repo), caseEnv(repo, c)...)
+	cmd.Env = append(cleanEnv(repo), caseEnv(x, c)...)
 
 	var out, stderr bytes.Buffer
 	cmd.Stdout = &out
@@ -173,7 +241,7 @@ func runCase(t *testing.T, repo string, c Case, sh string) {
 		status = exitErr.ExitCode()
 	}
 
-	want := normalize(c.Expect, c.Match, c.Action)
+	want := normalize(x(c.Expect), c.Match, c.Action)
 	got := normalize(out.String(), c.Match, c.Action)
 	errText := strings.TrimRight(stderr.String(), "\n")
 
@@ -202,9 +270,10 @@ func runCase(t *testing.T, repo string, c Case, sh string) {
 
 // caseScript builds what a case runs inside a fresh shell: cd into the
 // project root, source src/monom exactly as a user's rc file does, then act.
-func caseScript(repo string, c Case, sh string) string {
+func caseScript(repo, dir string, c Case, sh string) string {
+	x := expander(repo, dir)
 	var b strings.Builder
-	fmt.Fprintf(&b, "cd %s || exit 97\n", shQuote(filepath.Join(repo, c.Root)))
+	fmt.Fprintf(&b, "cd %s || exit 97\n", shQuote(dir))
 	if sh == "zsh" && c.Action == ActionTab {
 		// compinit before sourcing, the standard .zshrc order, so compdef
 		// registers the real completion functions in $_comps.
@@ -212,10 +281,10 @@ func caseScript(repo string, c Case, sh string) string {
 	}
 	fmt.Fprintf(&b, "source %s\n", shQuote(filepath.Join(repo, "src", "monom")))
 	if c.Action == ActionEnter {
-		b.WriteString(c.Input + "\n")
+		b.WriteString(x(c.Input) + "\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "_case_line=%s\n", shQuote(c.Input))
+	fmt.Fprintf(&b, "_case_line=%s\n", shQuote(x(c.Input)))
 	if sh == "zsh" {
 		b.WriteString(zshTab)
 	} else {
@@ -224,13 +293,12 @@ func caseScript(repo string, c Case, sh string) string {
 	return b.String()
 }
 
-// caseEnv returns the case's env as NAME=value, with "{root}" replaced by
-// the absolute project root, sorted for stable reports.
-func caseEnv(repo string, c Case) []string {
-	abs := filepath.Join(repo, c.Root)
+// caseEnv returns the case's env as NAME=value, placeholders expanded,
+// sorted for stable reports.
+func caseEnv(x func(string) string, c Case) []string {
 	var env []string
 	for k, v := range c.Env {
-		env = append(env, k+"="+strings.ReplaceAll(v, "{root}", abs))
+		env = append(env, k+"="+x(v))
 	}
 	sort.Strings(env)
 	return env
@@ -298,7 +366,7 @@ func normalize(s, match, action string) string {
 func report(c Case, sh, problems, want, got, stderr string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n  case:   %s  (%s:%d)\n", c.Name, c.File, c.Line)
-	fmt.Fprintf(&b, "  shell:  %s    root: %s\n", sh, c.Root)
+	fmt.Fprintf(&b, "  shell:  %s    root: %s\n", sh, rootLabel(c))
 	b.WriteString(envLine(c))
 	fmt.Fprintf(&b, "  input:  %q\n", c.Input)
 	sorted := ""

@@ -251,11 +251,7 @@ func (e *installEnv) testReleaseInstall(t *testing.T, sh string) {
 			return
 		}
 	}
-	rel, err := filepath.Rel(dir, project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := startPTY(t, dir, rel, sh, e.compdump, nil)
+	s := startPTY(t, dir, project, sh, e.compdump, nil)
 	if line := s.press("monom tools dep", 1); line != "monom tools deploy " {
 		s.fail("Tab after 'monom tools dep' gave " + shQuote(line))
 	}

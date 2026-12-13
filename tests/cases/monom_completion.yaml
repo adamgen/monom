@@ -46,3 +46,23 @@ cases:
     input: monom zzz
     action: tab
     expect: []
+
+  - name: drilling into an unknown name offers nothing
+    input: "monom nope "
+    action: tab
+    expect: []
+
+  - name: an unknown prefix inside a group offers nothing
+    input: monom infra zz
+    action: tab
+    expect: []
+
+groups:
+  - name: complete hook path with a space
+    root: fixtures/zero-config-variants/hook-bad-path
+    cases:
+      - name: a path with a space from the complete hook is never offered
+        # its only path is `bad path/x`; mnmd check reports it
+        input: "monom "
+        action: tab
+        expect: []

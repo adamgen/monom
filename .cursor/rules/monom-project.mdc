@@ -12,7 +12,7 @@ This project is **not** spec-driven. Do not create specification documents,
 change proposals, or task files. High-level decisions go in the canonical
 documents; contested tradeoffs go in a `TRADEOFFS.md` beside the code.
 
-Run `make check` to validate a change (build, vet, Go tests, shUnit2 e2e,
-shellcheck). `make help` lists all targets.
+Run `make check` to validate a change (build, vet, Go tests, the e2e YAML
+cases, shellcheck). `make help` lists all targets.
 
 Do not run `chmod +x` unless you got a "permission denied" error, then run it.

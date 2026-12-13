@@ -12,7 +12,7 @@ monom is built on a few hard principles:
 - **Minimize subprocess roundtrips.** Every process boundary must justify its existence. Pipes and subprocesses are used only when there is no alternative.
 - **Language-agnostic commands.** Commands can be shell, Python, Node, Ruby — anything with a shebang. monom doesn't care how your scripts are written.
 - **Speed is non-negotiable.** Tab completion must feel instant. monom's own overhead should be imperceptible.
-- **Testability by design.** Go logic is unit-tested in Go. CLI surface behavior is tested end-to-end with shUnit2. The two layers never conflate.
+- **Testability by design.** Everything a user can observe is specified by declarative end-to-end cases (`tests/cases/*.yaml`) that run in real bash and zsh, independent of the implementation language. Go unit tests cover only what the binary cannot show.
 
 ## Install
 

@@ -335,3 +335,33 @@ groups:
         input: monom deploy
         action: enter
         expect: ran deploy.sh
+
+  - name: hook script without its execute bit
+    files:
+      # running it would print HOOK RAN; parsing it would declare `notes`
+      monom: "#!/bin/sh\necho HOOK RAN\nnotes\n"
+      deploy: {executable: true, content: "#!/bin/sh\necho deploying...\n"}
+    cases:
+      - name: a hook script without its execute bit is never run for completion
+        input: "monom "
+        action: tab
+        expect: [deploy]
+
+      - name: a hook script without its execute bit is never run on Enter
+        input: monom deploy
+        action: enter
+        expect: deploying...
+
+  - name: failing complete hook
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in complete) echo broken >&2; exit 1 ;; esac
+      deploy: {executable: true, content: "#!/bin/sh\necho deploying...\n"}
+    cases:
+      - name: a complete hook that fails falls back to discovery, silently
+        input: "monom "
+        action: tab
+        expect: [deploy]

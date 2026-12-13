@@ -43,6 +43,24 @@ cases:
     action: enter
     expect: ""
 
+  - name: no words name the top-level category, the group signal
+    input: mnmd map resolve
+    action: enter
+    exit: 3
+    expect: ""
+
+  - name: an unknown map subcommand is an error
+    input: mnmd map frob
+    action: enter
+    exit: 1
+    expect: 'mnmd map: unknown map subcommand "frob" (expected complete or resolve)'
+
+  - name: map without a subcommand prints its usage
+    input: mnmd map
+    action: enter
+    exit: 1
+    expect: "mnmd map: usage: mnmd map <complete|resolve> [words...]"
+
   - name: words past a mapped command are no match, not that command
     input: mnmd map resolve deploy --force
     action: enter
@@ -80,6 +98,14 @@ groups:
         action: enter
         exit: 1
         expect: 'mnmd map: duplicate key "a" at "db"'
+
+      - name: check reports a map that does not parse
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [command-map] monom-map.json: duplicate key "a" at "db"
+          mnmd check: 1 error(s), 0 warning(s)
 
   - name: run and children
     root: fixtures/map-variants/run-and-children
@@ -127,3 +153,135 @@ groups:
         expect: |
           error: [command-map] monom-map.json: command "deploy" shadows tree path deploy.sh
           mnmd check: 1 error(s), 0 warning(s)
+
+  - name: no map file
+    root: fixtures/demo-project
+    cases:
+      - name: without a map file the map subcommands are a loud error naming the root
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: "mnmd map: no monom-map.json found at project root {root}"
+
+  # Each case below writes one monom-map.json into a temp project.
+  - name: map format
+    cases:
+      - name: $note is ignored everywhere, an empty category has no commands, and .. inside the root is allowed
+        files:
+          monom: ""
+          monom-map.json: '{"$note": "t", "db": {"$note": "c", "seed": "t/s.sh"}, "empty": {}, "a": "s/../t/x.sh"}'
+        input: mnmd map complete
+        action: enter
+        expect: |
+          a
+          db/seed
+
+      - name: a node with both a run target and children is rejected
+        files: {monom: "", monom-map.json: '{"db": {"run": "x.sh", "seed": "y.sh"}}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: "db" has both a "run" target and children — a node is a command or a category, not both'
+
+      - name: metadata keys other than $note are rejected
+        files: {monom: "", monom-map.json: '{"$version": "1"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: unknown metadata key "$version" at top level (only $note is recognized)'
+
+      - name: the reserved per-command hook names are rejected
+        files: {monom: "", monom-map.json: '{"db": {"complete": "x.sh", "pre-run": "x.sh", "post-run": "x.sh"}}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: key "complete" at "db" is reserved for future per-command hooks'
+
+      - name: the top level cannot be a command
+        files: {monom: "", monom-map.json: '{"run": "x.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: top level must be a category, not a command (remove the top-level "run" key)'
+
+      - name: the top level must be an object
+        files: {monom: "", monom-map.json: '["db"]'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: "mnmd map: top level must be a JSON object"
+
+      - name: a value must be a string target or an object
+        files: {monom: "", monom-map.json: '{"db": 3}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: value at "db" must be a string target or an object'
+
+      - name: a name with whitespace is rejected
+        files: {monom: "", monom-map.json: '{"db migrate": "x.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: invalid name "db migrate" at top level: name contains whitespace'
+
+      - name: a name with a slash is rejected
+        files: {monom: "", monom-map.json: '{"db/migrate": "x.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: invalid name "db/migrate" at top level: name contains a slash — nest categories instead'
+
+      - name: an empty name is rejected
+        files: {monom: "", monom-map.json: '{"": "x.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: invalid name "" at top level: name is empty'
+
+      - name: an empty target is rejected
+        files: {monom: "", monom-map.json: '{"a": ""}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: run target at "a": target is empty'
+
+      - name: a target with whitespace is rejected
+        files: {monom: "", monom-map.json: '{"a": "has space.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: run target at "a": target "has space.sh" contains whitespace'
+
+      - name: an absolute target is rejected
+        files: {monom: "", monom-map.json: '{"a": "/abs.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: run target at "a": target "/abs.sh" is absolute — targets are relative to the project root'
+
+      - name: a target that escapes the root is rejected
+        files: {monom: "", monom-map.json: '{"a": "x/../../o.sh"}'}
+        input: mnmd map complete
+        action: enter
+        exit: 1
+        expect: 'mnmd map: run target at "a": target "x/../../o.sh" escapes the project root'
+
+  - name: map checks
+    files:
+      monom: {executable: true, content: "#!/bin/sh\n"}
+      monom-map.json: '{"deploy": "ops/d.sh", "db": {"migrate": "s/m.sh"}, "infra": {"migrate": "s/m.sh"}, "dir": "ops"}'
+      ops/d.sh: "#!/bin/sh\n"
+      s/m.sh: {executable: true, content: "#!/bin/sh\n"}
+      db: {executable: true, content: "#!/bin/sh\n"}
+      infra/seed: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: check reports targets that are not executable files and a category over a tree command, but a category over a tree directory merges
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [command-map] monom-map.json: category "db" shadows tree command db
+          error: [command-map] monom-map.json: target of "deploy" is not executable: ops/d.sh
+          error: [command-map] monom-map.json: target of "dir" is a directory: ops
+          mnmd check: 3 error(s), 0 warning(s)

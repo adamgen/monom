@@ -7,7 +7,7 @@ cases:
   - name: empty line offers every subcommand
     input: "mnmd "
     action: tab
-    expect: [filter, root, pack, discover, check, install, map, completion]
+    expect: [filter, root, pack, discover, check, install, map, version]
 
   - name: prefix narrows the subcommands
     input: mnmd fi
@@ -19,7 +19,7 @@ cases:
     action: tab
     expect: []
 
-  - name: the discover subcommand is completed
-    input: mnmd di
+  - name: a prefix shared by no subcommand offers nothing
+    input: mnmd zz
     action: tab
-    expect: [discover]
+    expect: []

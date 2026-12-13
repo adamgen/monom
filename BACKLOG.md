@@ -27,13 +27,9 @@ Constitutional tension worth resolving before starting: both are shell functions
 
 ---
 
-## Tab-completion tests driven by a real PTY
+## A hybrid map and discovery `complete` hook registers mapped scripts twice
 
-monom's entire value proposition is tab completion, and nothing verifies it end to end in a real shell. The existing shUnit2 suites test the pieces the completion path is built from, not the Tab press itself.
-
-Two approaches were explored: a Go harness using `github.com/creack/pty` that spawns `bash --norc -i`, sources a script, sends keystrokes including Tab, and asserts on the output; and an `expect` script doing the same. Cases that matter: single-Tab unambiguous completion, double-Tab listing, full candidate listing.
-
-Costs: a new Go dependency, a hard requirement on `bash` being present, and — for the `expect` variant — the `expect` binary. Purely additive; touches no existing source.
+A `complete` hook that prints `mnmd map complete` followed by `mnmd discover`, the obvious way to combine a command map with zero-config discovery, registers each mapped script under both its map path and its file path (`db migrate` and `scripts legacy run_migrations.sh` both run the same script). Either discovery should leave out map targets, or the map docs should steer authors away from that combination. Decide which before more brownfield projects copy the pattern.
 
 ---
 

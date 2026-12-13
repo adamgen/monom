@@ -1,0 +1,91 @@
+# `mnmd pack <word...>`: joins the tokens with `/`, resolves them against the
+# project root, and prints the absolute executable path. A directory is a
+# command group: exit 3 and no output at all (the payload-free group signal).
+# What `monom` does with each outcome is in monom_run.yaml.
+
+shells: [bash, zsh]
+
+groups:
+  - name: demo project
+    root: fixtures/demo-project
+    cases:
+      - name: a single token resolves to an absolute path
+        input: mnmd pack release
+        action: enter
+        expect: "{root}/release"
+
+      - name: tokens are joined with slashes
+        input: mnmd pack infra cloud deploy
+        action: enter
+        expect: "{root}/infra/cloud/deploy"
+
+      - name: a directory exits 3 and prints nothing
+        input: mnmd pack infra
+        action: enter
+        exit: 3
+        expect: ""
+
+      - name: a nested directory exits 3 and prints nothing
+        input: mnmd pack infra cloud
+        action: enter
+        exit: 3
+        expect: ""
+
+      - name: a missing path is an error naming it
+        input: mnmd pack nope
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: command not found: {root}/nope"
+
+      - name: no tokens is an error
+        input: mnmd pack
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: no command tokens provided"
+
+  - name: empty group
+    root: fixtures/hooks-project
+    cases:
+      - name: an empty directory is still a group
+        input: mnmd pack empty
+        action: enter
+        exit: 3
+        expect: ""
+
+  - name: stripped names
+    root: fixtures/zero-config-variants/suffix-off
+    cases:
+      - name: a stem resolves to its script even when strip-suffix is off
+        # pack never reads the monom config
+        input: mnmd pack tools lint
+        action: enter
+        expect: "{root}/tools/lint.bash"
+
+      - name: an exact path wins over a stem
+        input: mnmd pack deploy.sh
+        action: enter
+        expect: "{root}/deploy.sh"
+
+      - name: a stem two scripts share is ambiguous
+        input: mnmd pack build
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: ambiguous command build: matches build.py, build.sh"
+
+  - name: temp projects
+    files:
+      monom: ""
+      tool: "#!/bin/sh\necho tool\n"
+    cases:
+      - name: a file without the execute bit is an error
+        input: mnmd pack tool
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: command is not executable: {root}/tool"
+
+      - name: without a project root pack fails
+        files: {}
+        input: mnmd pack release
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"

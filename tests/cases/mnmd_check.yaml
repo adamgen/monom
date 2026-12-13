@@ -221,3 +221,184 @@ groups:
         input: mnmd check
         action: enter
         expect: ✔ 7 commands OK
+
+  # Each case below runs in its own temp project (`files:`).
+  - name: temp projects
+    cases:
+      - name: without a project root check fails
+        files: {}
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: "mnmd check: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+
+      - name: unknown keys and invalid values in a declarative file are config errors with line numbers, and the last value of a setting wins
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          notes.TXT: {executable: true, content: "text\n"}
+          monom: |
+            check.root-contnets = error
+            discover.hide = [
+            check.root-contents = error
+            check.root-contents = warning
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [config] {root}/monom: line 1: unknown setting "check.root-contnets"
+          error: [config] {root}/monom: line 2: invalid value "[" for discover.hide: invalid pattern (see path.Match)
+          warning: [root-contents] executable not registered: notes.TXT (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          mnmd check: 2 error(s), 1 warning(s)
+
+      - name: every kind of invalid declaration is an error, and blank lines, comments and ./ or / around a path are fine
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          notes.TXT: {executable: true, content: "text\n"}
+          sub/:
+          monom: |
+            # a comment
+
+            ./notes.TXT/
+              deploy
+            notes.TXT
+            missing/cmd
+            /usr/bin/env
+            ../x
+            has space
+            sub
+        input: mnmd check; mnmd discover
+        action: enter
+        expect: |
+          error: [config] {root}/monom: line 7: invalid declaration "/usr/bin/env": must be a path inside the project root
+          error: [config] {root}/monom: line 8: invalid declaration "../x": must be a path inside the project root
+          error: [declared-commands] declared command missing/cmd: not found
+          error: [declared-commands] declared command has space: path contains a space, which cannot be typed as a command token
+          error: [declared-commands] declared command sub: is a directory
+          mnmd check: 5 error(s), 0 warning(s)
+          deploy
+          notes.TXT
+
+      - name: a config hook cannot declare commands
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          notes.TXT: {executable: true, content: "text\n"}
+          monom:
+            executable: true
+            content: |
+              #!/bin/sh
+              case "$1" in config) echo notes.TXT; echo "check.root-contents = error" ;; esac
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [config] config hook output line 1: expected 'key = value', got "notes.TXT"
+          error: [root-contents] executable not registered: notes.TXT (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          mnmd check: 2 error(s), 0 warning(s)
+
+      - name: a failing config hook is a config error carrying its stderr
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          monom:
+            executable: true
+            content: |
+              #!/bin/sh
+              case "$1" in config) echo boom >&2; exit 2 ;; esac
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [config] config hook failed: exit status 2: boom
+          mnmd check: 1 error(s), 0 warning(s)
+
+      - name: a failing complete hook means the project cannot be checked
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          monom:
+            executable: true
+            content: |
+              #!/bin/sh
+              case "$1" in complete) echo hi >&2; exit 1 ;; esac
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: "mnmd check: check: running {root}/monom complete: exit status 1: hi"
+
+      - name: a hook script without its execute bit is a root-contents finding
+        files:
+          deploy: {executable: true, content: "#!/bin/sh\n"}
+          monom: "#!/bin/sh\necho deploy\n"
+        input: mnmd check
+        action: enter
+        expect: |
+          warning: [root-contents] {root}/monom has a shebang but is not executable, so its hooks never run (chmod +x {root}/monom)
+          ✔ 1 commands OK (default discovery), 1 warning(s)
+
+      - name: every invalid discover.hide value is a config error
+        files:
+          monom: |
+            discover.hide =
+            discover.hide = /abs
+            discover.hide = ../up
+            discover.hide = a/../b
+            discover.hide = ./
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [config] {root}/monom: line 1: invalid value "" for discover.hide: want a file name or a path pattern
+          error: [config] {root}/monom: line 2: invalid value "/abs" for discover.hide: must be a name or a path inside the project root
+          error: [config] {root}/monom: line 3: invalid value "../up" for discover.hide: must be a name or a path inside the project root
+          error: [config] {root}/monom: line 4: invalid value "a/../b" for discover.hide: must be a name or a path inside the project root
+          error: [config] {root}/monom: line 5: invalid value "./" for discover.hide: want a file name or a path pattern
+          mnmd check: 5 error(s), 0 warning(s)
+
+      - name: when the complete hook answers, the root's contents are not inspected
+        files:
+          notes.TXT: {executable: true, content: "text\n"}
+          monom:
+            executable: true
+            content: |
+              #!/bin/sh
+              case "$1" in complete) echo deploy ;; esac
+        input: mnmd check
+        action: enter
+        expect: ✔ 1 commands OK
+
+      - name: a directory named monom in a pinned root cannot be read as a config file
+        files: {monom/: }
+        env: {_MONOM_PROJECT_ROOT: "{root}"}
+        input: mnmd check; mnmd discover
+        action: enter
+        exit: 1
+        expect: |
+          mnmd check: check: monom config file {root}/monom is not a regular file
+          mnmd discover: monom config file {root}/monom is not a regular file
+
+  - name: config file from the environment
+    root: fixtures/demo-project
+    env: {_MONOM_USER_CONFIG: "{repo}/fixtures/zero-config-variants/hook-bad-path/monom"}
+    cases:
+      - name: $_MONOM_USER_CONFIG replaces the root's monom file
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [path-spaces] path has space in segment: "bad path/x"
+          mnmd check: 1 error(s), 0 warning(s)
+
+      - name: a hook config from the environment needs no project root
+        files: {}
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: |
+          error: [path-spaces] path has space in segment: "bad path/x"
+          mnmd check: 1 error(s), 0 warning(s)
+
+      - name: a declarative config from the environment still needs a root for discovery
+        files: {}
+        env: {_MONOM_USER_CONFIG: "{repo}/fixtures/zero-config-variants/strict/monom"}
+        input: mnmd check
+        action: enter
+        exit: 1
+        expect: "mnmd check: check: default discovery needs a project root, and none was found"

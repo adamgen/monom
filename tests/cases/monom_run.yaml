@@ -45,7 +45,44 @@ cases:
       monom: monom
       available: db, infra, release
 
+  - name: an unknown command forwards pack's error
+    input: monom nope
+    action: enter
+    exit: 1
+    expect: "mnmd pack: pack: command not found: {root}/nope"
+
+  - name: an unknown command never falls back to a group listing
+    input: monom infra nope
+    action: enter
+    exit: 1
+    expect: "mnmd pack: pack: command not found: {root}/infra/nope"
+
 groups:
+  - name: outside any project
+    files: {}
+    cases:
+      - name: outside a project monom says so and fails
+        input: monom release
+        action: enter
+        exit: 1
+        expect: "monom: no project root found"
+
+      - name: outside a project tab offers nothing, silently
+        input: "monom "
+        action: tab
+        expect: []
+
+  - name: a file without the execute bit
+    files:
+      monom: ""
+      tool: "#!/bin/sh\necho tool\n"
+    cases:
+      - name: a file without the execute bit is not run
+        input: monom tool
+        action: enter
+        exit: 1
+        expect: "mnmd pack: pack: command is not executable: {root}/tool"
+
   # fixtures/hooks-project: `run` aliases `dbm` to `db migrate`, fails for
   # `explode`, and answers `virt` with the group signal; `empty/` is a group
   # with no commands.

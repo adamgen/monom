@@ -1,16 +1,16 @@
 # Tests
 
-`make check` runs everything: `go vet`, Go unit tests, every shUnit2 suite under `tests/`, the declarative cases, and shellcheck. `make help` lists the narrower targets.
+`make check` runs everything: `go vet`, Go unit tests, the declarative cases, and shellcheck. `make help` lists the narrower targets.
 
-There are three kinds of tests. Pick by what the test needs:
+The declarative cases are the end-to-end suite and the specification of monom's behavior. They say nothing about the implementation language: the runner builds `bin/mnmd` with `./build.sh`, sources `src/monom` into real shells and compares what a user would see. Any implementation of monom can be held to them.
 
 | The test is… | Write a… | Where |
 | --- | --- | --- |
-| a CLI line a user types, then Enter or Tab, then what they see | **declarative case** | `tests/cases/*.yaml` |
-| anything else observable from outside: exit codes of `mnmd` subcommands, stdin contracts, files written, env vars, function/registration tables | shUnit2 test | `tests/mnmd_<subcommand>_test`, `tests/monom_<area>_test` |
-| Go logic not observable from the binary | Go unit test | `*_test.go` next to the code |
+| anything observable from outside: a line typed, then Enter or Tab, and what the user sees; `mnmd` subcommands called directly; stdin streams; files a command writes; env vars | **declarative case** | `tests/cases/*.yaml` |
+| an internal edge case no CLI input can reach | Go unit test | `*_test.go` next to the code |
+| `install.sh` and `build.sh dist` against a fake release | `TestInstallScript` | `tests/harness/install_test.go` |
 
-Prefer a case whenever the scenario fits the input → action → expected shape.
+An `enter` case's `input` is a shell line, so a case can pipe stdin into `mnmd filter`, chain commands with `;`, or `cat` a file a command wrote. Don't test that something merely exists (a function, a completion registration): the cases that use it already fail without it.
 
 ---
 
@@ -81,9 +81,10 @@ A **keys** case (from `tests/cases/monom_keys.yaml`):
 
 | Key | Required | Meaning |
 | --- | --- | --- |
-| `root` | yes, unless every group sets one | Project root the cases run in, relative to the repo root. Must be a directory. Put new projects under `fixtures/`. Commands run inside the fixture, so fixtures must not be written to. |
+| `root` | `root` or `files`, unless every group (or case, for `files`) sets one | Project root the cases run in, relative to the repo root. Must be a directory. Put new projects under `fixtures/`. Commands run inside the fixture, so fixtures must not be written to. |
+| `files` | | A temp project instead of a fixture: see [Temp projects](#temp-projects-files). |
 | `shells` | no, default `[bash, zsh]` | Shells to run every case in. Each case becomes one test per shell. |
-| `env` | no | Environment variables to set in the case's shell, as `NAME: value`. `{root}` in a value is replaced with the absolute project root. See [Environment](#environment). |
+| `env` | no | Environment variables to set in the case's shell, as `NAME: value`. See [Environment](#environment) and [Placeholders](#placeholders). |
 | `cases` | `cases` and/or `groups` | List of cases that use the suite config. |
 | `groups` | `cases` and/or `groups` | List of groups. |
 
@@ -92,7 +93,7 @@ A **keys** case (from `tests/cases/monom_keys.yaml`):
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `name` | yes | Shown in validation errors. |
-| `root`, `shells` | no | Override the suite config for this group's cases only. |
+| `root` or `files`, `shells` | no | Override the suite config for this group's cases only. Setting one of `root` and `files` replaces the other. |
 | `env` | no | Merged over the suite's `env`, name by name. |
 | `cases` | yes | The group's cases. |
 
@@ -107,11 +108,35 @@ A **keys** case (from `tests/cases/monom_keys.yaml`):
 | `exit` | no | enter only. The expected exit status, 0–255. Defaults to `0`, so a command that fails has to say so. |
 | `match` | no | enter and tab. `exact` (the default) or `normalized`. |
 | `env` | no | Merged over the group's (or suite's) `env`, name by name. |
+| `files` | no | This case gets its own temp project, replacing the group's `root` or `files`. |
 | `tabs` | keys | How many times to press Tab after the input: 1–3. |
 | `line` | keys | The line editor's buffer afterwards, compared exactly. Quote it to keep a trailing space. |
 | `candidates` | no | keys only. The completion listing on screen, compared as a set; `[]` means nothing is listed. Omit it to check only `line`. |
 
-Validation is strict, and happens before any test runs. Unknown keys, missing required keys, duplicate case names, a bad `action`/`match`/`exit`/`tabs`/shell, an `env` that isn't a `NAME: string` mapping, a key that doesn't apply to the action (e.g. `expect` on a keys case), a `root` that is not a directory, and an `expect` of the wrong shape each fail `TestCases` under `invalid case files:`, one `<file>:<line>: [group "<g>": ]case "<name>": <problem>` line per problem. Every problem in every selected file is listed, not just the first.
+Validation is strict, and happens before any test runs. Unknown keys, missing required keys, duplicate case names, a bad `action`/`match`/`exit`/`tabs`/shell, an `env` that isn't a `NAME: string` mapping, a key that doesn't apply to the action (e.g. `expect` on a keys case), a `root` that is not a directory, `root` and `files` at the same level, a `files` path that is absolute or leaves the project, and an `expect` of the wrong shape each fail `TestCases` under `invalid case files:`, one `<file>:<line>: [group "<g>": ]case "<name>": <problem>` line per problem. Every problem in every selected file is listed, not just the first.
+
+### Temp projects (`files`)
+
+`files:` maps paths to contents. The case runs in a fresh temporary directory (symlinks resolved, as `mnmd` prints paths) holding exactly those files, created again for every case and shell:
+
+```yaml
+- name: a reserved name is rejected
+  files:
+    monom: ""                                           # a regular file
+    monom-map.json: '{"db": {"complete": "x.sh"}}'
+    deploy: {executable: true, content: "#!/bin/sh\n"}  # mode 755
+    .git/:                                              # an empty directory
+  input: mnmd map complete
+  action: enter
+  exit: 1
+  expect: 'mnmd map: key "complete" at "db" is reserved for future per-command hooks'
+```
+
+`files: {}` is an empty directory outside any project or git repository, which is how the "no project root" cases get one. Prefer a fixture when several cases share a project; use `files:` for a project only one case needs, or one a committed fixture can't be: outside the repo, with a `.git` entry, or written to by the case.
+
+### Placeholders
+
+`{root}` (the absolute project root: the fixture, or the temp directory) and `{repo}` (the absolute repository root) are replaced in `input`, `expect`, `line`, `env` values, and `files` contents. Quote a value that starts with one: `expect: "{root}/release"`, since YAML reads a bare `{` as a mapping.
 
 ### Environment
 
@@ -139,16 +164,16 @@ Two uses come up:
 - **Pinning the root.** Root resolution walks up to the nearest `monom` file and falls back to the git root. A fixture without a `monom` file therefore resolves to *this repository* unless the case pins `_MONOM_PROJECT_ROOT`. Fixtures that have a `monom` file need no pin.
 - **User-level settings**, such as `MONOM_CHECK_ROOT_CONTENTS`.
 
-Values are strings and are set literally; `{root}` is the only substitution.
+Values are strings and are set literally, apart from the [placeholders](#placeholders).
 
 ### How it runs
 
 - The harness is its own Go module, `tests/harness` (`github.com/adamgen/monom/tests/harness`), with its own `go.mod`/`go.sum` for its test-only dependencies: `gopkg.in/yaml.v3`, `github.com/creack/pty` and `github.com/hinshun/vt10x`. The root `go.mod` has no dependencies. It doesn't import the root module either; it only builds and runs `bin/mnmd` and `src/monom`.
 - `tests/harness/testcases.go` loads and validates the YAML with `gopkg.in/yaml.v3`. If any selected file is invalid, `TestCases` fails before running a single case.
-- `tests/harness/cases_test.go` is the runner. It first builds `bin/mnmd`, as the shUnit2 suites do, because `src/monom` calls it. Then it runs each case with `os/exec` in `bash --norc --noprofile -c` or `zsh --no-rcs -c`. It strips `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE` and `MONOM_CHECK_ROOT_CONTENTS` from the environment, and each shell run times out after 30 seconds.
+- `tests/harness/cases_test.go` is the runner. It first builds `bin/mnmd` with `./build.sh` and `VERSION=v0.0.0-cases`, because `src/monom` calls it; `mnmd.yaml` expects that version. Then it runs each case with `os/exec` in `bash --norc --noprofile -c` or `zsh --no-rcs -c`. It strips `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE` and `MONOM_CHECK_ROOT_CONTENTS` from the environment, and each shell run times out after 30 seconds.
 - The Tab press is performed by two embedded shell snippets: `tests/harness/testdata/tab.bash`, which shellcheck lints, and `testdata/tab.zsh`. The runner assigns the typed line to `_case_line` before either one runs.
 - `keys` cases use the session helper in `tests/harness/pty_test.go` (see above).
-- Go never crosses a module boundary with `./...`, so `go build`, `go vet` and `go test ./...` at the root don't touch the harness. `make test-cases` runs `go test -count=1 ./...` inside `tests/harness`: the loader's unit tests and `TestCases`, once each. `-count=1` matters because the shells, `src/monom` and `bin/mnmd` are invisible to Go's test cache; if you run `go test` in the harness yourself, pass it too.
+- Go never crosses a module boundary with `./...`, so `go build`, `go vet` and `go test ./...` at the root don't touch the harness. `make test-cases` runs `go test -count=1 ./...` inside `tests/harness`: the loader's unit tests, `TestCases` and `TestInstallScript`, once each. `-count=1` matters because the shells, `src/monom` and `bin/mnmd` are invisible to Go's test cache; if you run `go test` in the harness yourself, pass it too.
 - The Makefile exports `GOWORK=off`. No `go.work` is committed: gopls handles a nested module without one, and a workspace would merge the two modules' dependency resolution. `go.work` is gitignored for local use.
 - None of this reaches `mnmd`: building monom needs no module downloads at all.
 
@@ -205,8 +230,3 @@ A failing case prints everything needed to reproduce it, and a unified diff:
 
 When the difference is whitespace only, the diff shows spaces as `·` and tabs as `→`.
 
----
-
-## shUnit2 tests
-
-Shared helpers live in `tests/helpers`, which is sourced by every test file and never executed directly. See `CLAUDE.md` for the file skeleton and naming conventions.
