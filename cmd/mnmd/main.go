@@ -276,7 +276,7 @@ func runMap() error {
 func runInstall() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return cli.WrapError(fmt.Errorf("could not determine binary path: %w", err))
+		return cli.WrapError(errors.New("could not determine the binary's own path"))
 	}
 	if err := install.Run(exe); err != nil {
 		return cli.WrapError(err)

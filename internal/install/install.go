@@ -1,10 +1,13 @@
 package install
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/adamgen/monom/internal/cli"
 )
 
 // Run executes `mnmd install`: detects the user's shell, resolves the
@@ -13,7 +16,7 @@ import (
 func Run(executable string) error {
 	srcMonom, err := resolveSrcMonom(executable)
 	if err != nil {
-		return fmt.Errorf("could not resolve src/monom path: %w", err)
+		return fmt.Errorf("could not resolve src/monom path: %s", cli.Reason(err))
 	}
 
 	rcFile, err := rcFileForShell(os.Getenv("SHELL"))
@@ -23,7 +26,7 @@ func Run(executable string) error {
 
 	installed, err := alreadyInstalled(rcFile, srcMonom)
 	if err != nil {
-		return fmt.Errorf("could not read %s: %w", rcFile, err)
+		return fmt.Errorf("could not read %s: %s", rcFile, cli.Reason(err))
 	}
 	if installed {
 		fmt.Println("already installed")
@@ -31,7 +34,7 @@ func Run(executable string) error {
 	}
 
 	if err := appendSourceLine(rcFile, srcMonom); err != nil {
-		return fmt.Errorf("could not write to %s: %w", rcFile, err)
+		return fmt.Errorf("could not write to %s: %s", rcFile, cli.Reason(err))
 	}
 
 	fmt.Printf("added to %s\n", rcFile)
@@ -54,7 +57,7 @@ func resolveSrcMonom(executable string) (string, error) {
 func rcFileForShell(shell string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", fmt.Errorf("could not determine home directory: %w", err)
+		return "", errors.New("could not determine home directory: $HOME is not set")
 	}
 
 	switch {

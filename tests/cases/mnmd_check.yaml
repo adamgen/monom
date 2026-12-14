@@ -126,7 +126,7 @@ groups:
         action: enter
         exit: 1
         expect: |
-          error: [config] config hook output line 1: invalid value "[" for discover.hide: invalid pattern (see path.Match)
+          error: [config] config hook output line 1: invalid value "[" for discover.hide: invalid pattern: a [ without its ], or a \ at the end
           mnmd check: 1 error(s), 0 warning(s)
 
   - name: suffix stripping
@@ -285,7 +285,7 @@ groups:
         action: enter
         exit: 1
         expect: |
-          error: [config] config hook failed: exit status 2: boom
+          error: [config] config hook failed: exit 2: boom
           mnmd check: 1 error(s), 0 warning(s)
 
       - name: a failing complete hook means the project cannot be checked
@@ -299,7 +299,7 @@ groups:
         input: mnmd check
         action: enter
         exit: 1
-        expect: "mnmd check: check: running {root}/monom complete: exit status 1: hi"
+        expect: "mnmd check: {root}/monom complete hook failed: exit 1: hi"
 
       - name: a hook script without its execute bit is a root-contents finding
         files:
@@ -348,7 +348,7 @@ groups:
         input: mnmd check
         action: enter
         exit: 1
-        stderr: "mnmd check: check: monom config file {root}/monom is not a regular file"
+        stderr: "mnmd check: monom config file {root}/monom is not a regular file"
 
       - name: a directory named monom in a pinned root stops discovery too
         files: {monom/: }
@@ -421,4 +421,4 @@ groups:
         input: mnmd check
         action: enter
         exit: 1
-        expect: "mnmd check: check: default discovery needs a project root, and none was found"
+        expect: "mnmd check: default discovery needs a project root, and none was found"

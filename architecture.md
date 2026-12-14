@@ -43,6 +43,8 @@ Examples in this codebase:
 
 There is one compiled Go binary: `mnmd`.
 
+Every message `mnmd` prints is composed by monom. None carries the language runtime's or the operating system's own error text (`exit status 1`, `stat …: not a directory`), so its wording is part of the contract and holds for any implementation.
+
 All subcommands read environment variables at startup — see [Environment Variables](#environment-variables) for the full reference. In shell scripts, the `_monom_cfg` function wrapper runs the config's hooks at call sites (`_monom_cfg complete`); it runs the config only when it is a hook script — see [Shell Files](#shell-files).
 
 ---
@@ -462,6 +464,8 @@ Cost: one unconditional subprocess spawn per invocation, plus one writability ch
 ## Environment Variables
 
 These variables are internal shell↔Go plumbing. They are set by `src/monom` and read by `mnmd`. CLI authors and CLI users do not need to set or know these variables during normal use. The one public affordance is that a user MAY pre-set `$_MONOM_PROJECT_ROOT` to skip automatic project root discovery (useful when working outside a project tree or in a custom wrapper).
+
+What `_setup_monom()` sets — `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, and a hook-resolved `MONOM_DEBUG_LOG` — is exported for one `monom` invocation or Tab press and then restored to the session's own values. A root discovered in one project is never a pin for the next: after a `cd`, `monom` resolves the new project.
 
 `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`, and `MONOM_CHECK_ROOT_CONTENTS` are intentionally unprefixed — they are user-facing, not internal plumbing.
 

@@ -7,7 +7,9 @@
 # _monom — zsh completion function registered via compdef.
 # Always exits 0 and never writes to stderr; completion is interactive and
 # any noise mid-typing degrades the user experience.
-_monom() {
+_monom() { _monom_scoped _monom_zsh_complete; }
+
+_monom_zsh_complete() {
   # $words is set by zsh's completion system before _monom is called.
   # SC2154: referenced but not assigned — false positive for zsh completion variables.
   # shellcheck disable=SC2154

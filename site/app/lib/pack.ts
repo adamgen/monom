@@ -26,7 +26,7 @@ export function pack(root: string, words: string[]): Packed {
   if (FILES.some((f) => f.startsWith(path + "/"))) return { group: true };
   const under = FILES.find((f) => path.startsWith(f + "/"));
   if (under) {
-    return { error: `pack: cannot stat ${root}/${path}: stat ${root}/${path}: not a directory` };
+    return { error: `command not found: ${root}/${path}` };
   }
 
   // Nothing at the path: the last word may be a stripped command name.
@@ -39,7 +39,7 @@ export function pack(root: string, words: string[]): Packed {
   if (matches.length === 1) return { file: matches[0] };
   if (matches.length > 1) {
     const names = matches.map((f) => f.slice(dir.length)).sort();
-    return { error: `pack: ambiguous command ${path}: matches ${names.join(", ")}` };
+    return { error: `ambiguous command ${path}: matches ${names.join(", ")}` };
   }
-  return { error: `pack: command not found: ${root}/${path}` };
+  return { error: `command not found: ${root}/${path}` };
 }

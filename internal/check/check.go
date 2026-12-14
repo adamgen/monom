@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/adamgen/monom/internal/cli"
 	"github.com/adamgen/monom/internal/config"
 	"github.com/adamgen/monom/internal/discover"
 	"github.com/adamgen/monom/internal/mapfile"
@@ -88,11 +89,11 @@ func (r Report) Count(severity string) int {
 func Check(in Input) (Report, error) {
 	var rep Report
 	if in.UserConfig == "" {
-		return rep, fmt.Errorf("check: no monom config file path")
+		return rep, fmt.Errorf("no monom config file path")
 	}
 	cfg, err := config.Load(in.UserConfig)
 	if err != nil {
-		return rep, fmt.Errorf("check: %w", err)
+		return rep, err
 	}
 
 	errorf := func(check, format string, a ...any) {
@@ -128,7 +129,7 @@ func Check(in Input) (Report, error) {
 			settings = settings.Merge(hookSettings)
 		}
 		if completeOut, err = config.RunHook(in.UserConfig, "complete"); err != nil {
-			return rep, fmt.Errorf("check: running %s complete: %w", in.UserConfig, err)
+			return rep, fmt.Errorf("%s complete hook failed: %w", in.UserConfig, err)
 		}
 	case config.InertScript:
 		rootContents = append(rootContents, fmt.Sprintf("%s has a shebang but is not executable, so its hooks never run (chmod +x %s)", in.UserConfig, in.UserConfig))
@@ -137,7 +138,7 @@ func Check(in Input) (Report, error) {
 	rep.Commands = nonEmptyLines(completeOut)
 	if len(rep.Commands) == 0 {
 		if in.Root == "" {
-			return rep, fmt.Errorf("check: default discovery needs a project root, and none was found")
+			return rep, fmt.Errorf("default discovery needs a project root, and none was found")
 		}
 		res := discover.Discover(in.Root, cfg.Declared, settings)
 		rep.Commands = res.Paths()
@@ -246,7 +247,7 @@ func checkTarget(rootDir, cmdPath, target string) []string {
 		if os.IsNotExist(err) {
 			return []string{fmt.Sprintf("%s: target of %q does not exist: %s", mapfile.FileName, cmdPath, target)}
 		}
-		return []string{fmt.Sprintf("%s: cannot stat target of %q: %v", mapfile.FileName, cmdPath, err)}
+		return []string{fmt.Sprintf("%s: target of %q cannot be checked (%s): %s", mapfile.FileName, cmdPath, cli.Reason(err), target)}
 	}
 	if fi.IsDir() {
 		return []string{fmt.Sprintf("%s: target of %q is a directory: %s", mapfile.FileName, cmdPath, target)}

@@ -1,10 +1,12 @@
 package pack
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/adamgen/monom/internal/cli"
 	"github.com/adamgen/monom/internal/discover"
@@ -49,12 +51,12 @@ func (e *GroupError) ExitCode() int { return cli.ExitCodes.GroupError }
 // caller's job via the `complete` discovery hook.
 func Pack(words []string) (string, error) {
 	if len(words) == 0 {
-		return "", fmt.Errorf("pack: no command tokens provided")
+		return "", fmt.Errorf("no command tokens provided")
 	}
 
 	projectRoot, err := root.FindProjectRoot()
 	if err != nil {
-		return "", fmt.Errorf("pack: %w", err)
+		return "", err
 	}
 
 	relPath := strings.Join(words, "/")
@@ -65,21 +67,25 @@ func Pack(words []string) (string, error) {
 		dir, stem := filepath.Split(absPath)
 		switch matches := discover.StemMatches(dir, stem); len(matches) {
 		case 0:
-			return "", fmt.Errorf("pack: command not found: %s", absPath)
+			return "", fmt.Errorf("command not found: %s", absPath)
 		case 1:
 			return filepath.Join(dir, matches[0]), nil
 		default:
-			return "", fmt.Errorf("pack: ambiguous command %s: matches %s", relPath, strings.Join(matches, ", "))
+			return "", fmt.Errorf("ambiguous command %s: matches %s", relPath, strings.Join(matches, ", "))
 		}
 	}
+	if errors.Is(err, syscall.ENOTDIR) {
+		// a token past a file: there is no such command
+		return "", fmt.Errorf("command not found: %s", absPath)
+	}
 	if err != nil {
-		return "", fmt.Errorf("pack: cannot stat %s: %w", absPath, err)
+		return "", fmt.Errorf("cannot resolve %s: %s", absPath, cli.Reason(err))
 	}
 	if fi.IsDir() {
 		return "", &GroupError{Path: absPath}
 	}
 	if fi.Mode()&0o111 == 0 {
-		return "", fmt.Errorf("pack: command is not executable: %s", absPath)
+		return "", fmt.Errorf("command is not executable: %s", absPath)
 	}
 
 	return absPath, nil

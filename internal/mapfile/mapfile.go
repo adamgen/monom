@@ -12,8 +12,10 @@ package mapfile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -67,7 +69,7 @@ func Load(rootDir string) (*Node, error) {
 		if os.IsNotExist(err) {
 			return nil, fmt.Errorf("no %s found at project root %s", FileName, rootDir)
 		}
-		return nil, fmt.Errorf("cannot open %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %s", path, cli.Reason(err))
 	}
 	defer f.Close()
 	return Parse(f)
@@ -82,7 +84,7 @@ func Parse(r io.Reader) (*Node, error) {
 
 	tok, err := dec.Token()
 	if err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+		return nil, invalidJSON(err)
 	}
 	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
 		return nil, fmt.Errorf("top level must be a JSON object")
@@ -116,7 +118,7 @@ func parseObject(dec *json.Decoder, path string) (*Node, error) {
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
-			return nil, fmt.Errorf("invalid JSON: %w", err)
+			return nil, invalidJSON(err)
 		}
 		key := keyTok.(string)
 
@@ -165,7 +167,7 @@ func parseObject(dec *json.Decoder, path string) (*Node, error) {
 
 	// Consume the closing '}'.
 	if _, err := dec.Token(); err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+		return nil, invalidJSON(err)
 	}
 
 	if runTarget != "" && len(children) > 0 {
@@ -181,7 +183,7 @@ func parseObject(dec *json.Decoder, path string) (*Node, error) {
 func parseValue(dec *json.Decoder, path string) (*Node, error) {
 	tok, err := dec.Token()
 	if err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+		return nil, invalidJSON(err)
 	}
 	switch v := tok.(type) {
 	case string:
@@ -313,4 +315,17 @@ func Resolve(root *Node, words []string) (string, error) {
 		return strings.ReplaceAll(cur.Run, "/", " "), nil
 	}
 	return "", &GroupError{Path: strings.Join(words, "/")}
+}
+
+// invalidJSON words a decode error without the decoder's own text, which is
+// the language runtime's: only a truncated file gets more than "invalid JSON".
+func invalidJSON(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return errors.New("invalid JSON: unexpected end of file")
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return fmt.Errorf("%s: %s", FileName, cli.Reason(err))
+	}
+	return errors.New("invalid JSON")
 }

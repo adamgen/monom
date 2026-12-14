@@ -49,13 +49,13 @@ cases:
     input: monom nope
     action: enter
     exit: 1
-    expect: "mnmd pack: pack: command not found: {root}/nope"
+    expect: "mnmd pack: command not found: {root}/nope"
 
   - name: an unknown command never falls back to a group listing
     input: monom infra nope
     action: enter
     exit: 1
-    expect: "mnmd pack: pack: command not found: {root}/infra/nope"
+    expect: "mnmd pack: command not found: {root}/infra/nope"
 
 groups:
   - name: outside any project
@@ -183,3 +183,24 @@ groups:
         input: cd / && monom infra cloud deploy
         action: enter
         expect: deploying to cloud...
+
+  - name: two projects
+    files:
+      a/monom: ""
+      a/hello: {executable: true, content: "#!/bin/sh\necho hello from a\n"}
+      b/monom: ""
+      b/hello: {executable: true, content: "#!/bin/sh\necho hello from b\n"}
+    cases:
+      - name: after a cd monom runs the new project's commands
+        input: cd a && monom hello && cd ../b && monom hello
+        action: enter
+        expect: |
+          hello from a
+          hello from b
+
+      - name: a pin given for one call does not outlast it
+        input: cd a && _MONOM_PROJECT_ROOT={root}/b monom hello && monom hello
+        action: enter
+        expect: |
+          hello from b
+          hello from a

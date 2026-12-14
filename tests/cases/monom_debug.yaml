@@ -22,27 +22,24 @@ groups:
             complete) echo release ;;
             debug) echo '{root}/local.log' ;;
           esac
-      release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
+      release: {executable: true, content: "#!/bin/sh\necho \"ran release, MONOM_DEBUG_LOG=$MONOM_DEBUG_LOG\"\n"}
     cases:
-      - name: the hook path overrides the global log for the shell and mnmd
+      - name: the hook path overrides the global log for everything the invocation runs
         env: {MONOM_DEBUG_LOG: "{root}/global.log"}
-        input: |-
-          monom release >/dev/null
-          g=$(wc -c < global.log); l=$(wc -c < local.log)
-          mnmd root >/dev/null && monom release >/dev/null
-          [ "$(wc -c < local.log)" -gt "$l" ] && echo local grew
-          [ "$(wc -c < global.log)" -eq "$g" ] && echo global unchanged
+        input: monom release
         action: enter
-        expect: |
-          local grew
-          global unchanged
+        expect: ran release, MONOM_DEBUG_LOG={root}/local.log
+
+      - name: the hook path lasts one invocation
+        env: {MONOM_DEBUG_LOG: "{root}/global.log"}
+        input: monom release >/dev/null && echo "$MONOM_DEBUG_LOG"
+        action: enter
+        expect: "{root}/global.log"
 
       - name: the hook path turns logging on when the global log is unset
-        input: monom release && ls *.log
+        input: monom release >/dev/null && ls *.log
         action: enter
-        expect: |
-          ran release
-          local.log
+        expect: local.log
 
   - name: no debug hook
     files:

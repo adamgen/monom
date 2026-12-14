@@ -85,7 +85,7 @@ groups:
         input: mnmd map complete
         action: enter
         exit: 1
-        expect: "mnmd map: invalid JSON: invalid character 'n'"
+        expect: "mnmd map: invalid JSON"
 
   - name: duplicate keys
     files: {monom: "", monom-map.json: '{"db": {"a": "x.sh", "a": "y.sh"}}'}
@@ -232,7 +232,7 @@ groups:
         input: mnmd map complete
         action: enter
         exit: 1
-        expect: "mnmd map: invalid JSON: EOF"
+        expect: "mnmd map: invalid JSON: unexpected end of file"
 
       - name: the top level cannot be a command
         files: {monom: "", monom-map.json: '{"run": "x.sh"}'}

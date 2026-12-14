@@ -57,7 +57,7 @@ _monom_complete() {
 
 # _setup_monom — ensures _MONOM_PROJECT_ROOT and _MONOM_USER_CONFIG are set,
 # then resolves the effective MONOM_DEBUG_LOG via the optional `debug` hook.
-# Short-circuits root discovery if _MONOM_PROJECT_ROOT is already exported.
+# Short-circuits root discovery if _MONOM_PROJECT_ROOT is set: a pin.
 # Returns non-zero when no project root can be found.
 _setup_monom() {
   _monom_log "[_setup_monom] PWD=$PWD _MONOM_PROJECT_ROOT=${_MONOM_PROJECT_ROOT:-<unset>}"
@@ -124,9 +124,27 @@ _monom_list_group() {
   fi
 }
 
+# _monom_scoped — runs "$@" and then puts back the variables _setup_monom
+# exports, so they last for one invocation: a root discovered in one project
+# never becomes a pin for the next one after a cd.
+_monom_scoped() {
+  local _root_set=${_MONOM_PROJECT_ROOT+x} _root=$_MONOM_PROJECT_ROOT
+  local _cfg_set=${_MONOM_USER_CONFIG+x} _cfg=$_MONOM_USER_CONFIG
+  local _log_set=${MONOM_DEBUG_LOG+x} _log=$MONOM_DEBUG_LOG
+  local _status
+  "$@"
+  _status=$?
+  if [ -n "$_root_set" ]; then _MONOM_PROJECT_ROOT=$_root; else unset _MONOM_PROJECT_ROOT; fi
+  if [ -n "$_cfg_set" ]; then _MONOM_USER_CONFIG=$_cfg; else unset _MONOM_USER_CONFIG; fi
+  if [ -n "$_log_set" ]; then MONOM_DEBUG_LOG=$_log; else unset MONOM_DEBUG_LOG; fi
+  return "$_status"
+}
+
 # monom — the command the user calls. Resolves args to an executable path
 # via mnmd pack and runs it in a subshell via exec.
-monom() {
+monom() { _monom_scoped _monom_run "$@"; }
+
+_monom_run() {
   if ! _setup_monom; then
     echo "monom: no project root found" >&2
     return 1
