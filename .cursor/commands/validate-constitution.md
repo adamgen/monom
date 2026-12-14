@@ -23,7 +23,7 @@ description: "Validate staged or recent changes against the monom constitution"
 ### 3. User Config Interface — PASS / VIOLATION / N/A
 <one sentence verdict, or explanation of violation>
 
-### 4. Testing Is Layered — PASS / VIOLATION / N/A
+### 4. The e2e Suite Is the Contract — PASS / VIOLATION / N/A
 <one sentence verdict, or explanation of violation>
 
 ### 5. Static and Lint Checks — PASS / VIOLATION / N/A

@@ -110,7 +110,7 @@ make check    # build + gofmt + go vet + go test + the e2e cases + shellcheck
 
 ### Add a mnmd subcommand
 
-Current subcommands: `filter`, `root`, `pack`, `discover`, `check`, `install`, `map`, `version`.
+Current subcommands: `filter`, `root`, `pack`, `discover`, `check`, `install`, `map`, `args`, `version`.
 
 1. Add or update the logic package under `internal/<subcommand>/`; add a `*_test.go` only for edge cases no CLI input reaches
 2. Wire the dispatch in `cmd/mnmd/main.go`, add the subcommand to `usage()`, and add it to the completion list in `src/monom.bash` and `src/monom.zsh`

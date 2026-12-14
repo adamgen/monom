@@ -60,10 +60,10 @@ cases:
     exit: 1
     expect: "mnmd map: usage: mnmd map <complete|resolve> [words...]"
 
-  - name: words past a mapped command are no match, not that command
-    input: mnmd map resolve deploy --force
+  - name: words past a mapped command are its arguments, printed after its target
+    input: mnmd map resolve deploy --force now
     action: enter
-    expect: ""
+    expect: ops full_deploy.sh --force now
 
   - name: filter drills into map categories like tree ones
     input: mnmd map complete | mnmd filter db ""

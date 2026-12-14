@@ -292,18 +292,19 @@ func walk(n *Node, prefix string, fn func(path string, n *Node)) {
 // `mnmd pack` re-joins with slashes.
 //
 // Outcomes:
-//   - command node matched: the target's tokens, nil error.
+//   - command node matched: the target's tokens, then any words after the
+//     command (its arguments), nil error.
 //   - category node matched (including zero words = the root): "" and a
 //     *GroupError — the payload-free group signal, exit code 3.
-//   - no match (unknown name, or words continuing past a command node): ""
-//     and nil error. The caller prints nothing and exits 0, which triggers
+//   - no match (unknown name): "" and nil error. The caller prints nothing and exits 0, which triggers
 //     the run-hook fallback — unmapped commands drop through to the file
 //     tree, making the map an overlay rather than a replacement.
 func Resolve(root *Node, words []string) (string, error) {
 	cur := root
-	for _, w := range words {
+	for i, w := range words {
 		if cur.IsCommand() {
-			return "", nil // words continue past a command — not ours to resolve
+			// the rest are the command's arguments, passed on after its target
+			return strings.Join(append(strings.Split(cur.Run, "/"), words[i:]...), " "), nil
 		}
 		child, ok := cur.Children[w]
 		if !ok {

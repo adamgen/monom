@@ -46,3 +46,21 @@ cases:
     action: tab
     expect: [migrate, seed]
 
+groups:
+  - name: arguments through the map
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in
+            complete) mnmd map complete ;;
+            run) shift; mnmd map resolve "$@" ;;
+          esac
+      monom-map.json: '{"go": "scripts/go.sh"}'
+      scripts/go.sh: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
+    cases:
+      - name: words after a mapped command reach its script
+        input: monom go fast --now
+        action: enter
+        stdout: "[fast][--now]"

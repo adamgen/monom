@@ -6,19 +6,9 @@ Nothing here is committed to. Deleting an entry is a valid outcome.
 
 ---
 
-## `mnmd args` — flag parsing for command scripts
-
-`architecture.md` lists `mnmd args` as a subcommand with a TBD output format. Today a CLI author writing a command script hand-rolls `getopts` or ad-hoc parsing, differently in every script and every language.
-
-Sketch: `mnmd args [modifiers...] <flag> -- <raw args...>`, reading both `--prop=value` and `--prop value`, with `--boolean` (presence check, honoring `--no-<flag>`) and `--short <char>` modifiers. Consumed as `PROP=$(mnmd args prop -- "$@")`.
-
-Open: whether one-flag-per-invocation is acceptable, or whether the shape needs to hand back several values at once.
-
----
-
 ## Shell helpers for CLI authors
 
-Follows `mnmd args`. Two functions sourced alongside `monom()`:
+Builds on `mnmd args`. Two functions sourced alongside `monom()`:
 
 - `monom_args` — declare and parse several flags in one call, setting variables in the caller's scope. Removes the one-subprocess-per-flag cost of calling `mnmd args` repeatedly.
 - `monom_error` — print to stderr and exit with a code, replacing the `echo >&2; exit 1` boilerplate every author writes.

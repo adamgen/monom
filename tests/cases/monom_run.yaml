@@ -119,6 +119,15 @@ groups:
       bye: {executable: true, content: "#!/bin/sh\ncd /\nexit 0\n"}
       rel: {executable: true, content: "#!/bin/sh\necho ran rel in \"$PWD\"\n"}
       upper: {executable: true, content: "#!/bin/sh\ntr a-z A-Z\n"}
+      show: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
+      nested/show: {executable: true, content: "#!/bin/sh\nprintf 'nested[%s]' \"$@\"; echo\n"}
+      env.sh:
+        executable: true
+        content: |
+          #!/bin/sh
+          target=$(mnmd args --short e env -- "$@")
+          dry=$(mnmd args --boolean dry-run -- "$@")
+          echo "deploying to ${target:-dev}, dry run: $dry"
     cases:
       - name: the executed command's exit status is monom's
         input: monom fail
@@ -135,6 +144,26 @@ groups:
         input: mkdir sub && cd sub && monom rel
         action: enter
         stdout: ran rel in {root}/sub
+
+      - name: words after a command reach it as its arguments, exactly as typed
+        input: monom show a "b c" -- -x
+        action: enter
+        stdout: "[a][b c][--][-x]"
+
+      - name: a nested command gets the words after its path
+        input: monom nested show one
+        action: enter
+        stdout: nested[one]
+
+      - name: a command reads its flags with mnmd args
+        input: monom env --dry-run -e prod
+        action: enter
+        stdout: "deploying to prod, dry run: true"
+
+      - name: mnmd args gives nothing for an absent flag and false for an absent boolean
+        input: monom env
+        action: enter
+        stdout: "deploying to dev, dry run: false"
 
       - name: the command reads the caller's stdin
         input: echo hi | monom upper

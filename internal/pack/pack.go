@@ -1,12 +1,10 @@
 package pack
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/adamgen/monom/internal/cli"
 	"github.com/adamgen/monom/internal/discover"
@@ -30,63 +28,60 @@ type GroupError struct {
 func (e *GroupError) Error() string { return "resolved path is a command group: " + e.Path }
 func (e *GroupError) ExitCode() int { return cli.ExitCodes.GroupError }
 
-// Pack resolves a space-separated command token sequence to an absolute
-// executable path within the monom project.
+// Pack resolves the leading words of a command line to an absolute
+// executable path within the monom project, and returns how many words it
+// used: the words after them are the command's arguments.
 //
-// words are the space-separated CLI arguments the user typed (e.g. ["category",
-// "sub_command"]). They are joined with "/" to form a relative file path, which
-// is then resolved against the project root discovered by FindProjectRoot.
+// words are the space-separated CLI arguments the user typed (e.g.
+// ["category", "sub_command", "--force"]). Pack walks them from the project
+// root discovered by FindProjectRoot: a word naming a directory descends into
+// it, and the first word naming a file is the command. When nothing exists at
+// a word, it may be a command name whose file suffix default discovery
+// stripped: the one script (an executable with a shebang) in that directory
+// with that stem (setup → setup.sh) is the command instead. Pack does this
+// whether or not stripping is on, without reading the config.
 //
-// When nothing exists at that path, the last word may be a command name whose
-// file suffix default discovery stripped: the one script (an executable with a
-// shebang) in its directory with that stem (setup → setup.sh) is resolved
-// instead. Pack does this whether or not stripping is on, without reading the
-// config.
-//
-// Returns an error if words is empty, no project root is found, the resolved
-// path does not exist, the stem names more than one script, or the file is
-// not executable. When the resolved path is a directory, it returns a
-// *GroupError — a distinct outcome signalling "this is a command group", not a
-// generic failure. Pack does not enumerate the group's children; that is the
-// caller's job via the `complete` discovery hook.
-func Pack(words []string) (string, error) {
+// Returns an error if words is empty, no project root is found, a word names
+// nothing, a stem names more than one script, or the command is not
+// executable. When every word names a directory, it returns a *GroupError — a
+// distinct outcome signalling "this is a command group", not a generic
+// failure. Pack does not enumerate the group's children; that is the caller's
+// job via the `complete` discovery hook.
+func Pack(words []string) (string, int, error) {
 	if len(words) == 0 {
-		return "", fmt.Errorf("no command tokens provided")
+		return "", 0, fmt.Errorf("no command tokens provided")
 	}
 
 	projectRoot, err := root.FindProjectRoot()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
-	relPath := strings.Join(words, "/")
-	absPath := filepath.Join(projectRoot, relPath)
-
-	fi, err := os.Stat(absPath)
-	if os.IsNotExist(err) {
-		dir, stem := filepath.Split(absPath)
-		switch matches := discover.StemMatches(dir, stem); len(matches) {
-		case 0:
-			return "", fmt.Errorf("command not found: %s", absPath)
-		case 1:
-			return filepath.Join(dir, matches[0]), nil
-		default:
-			return "", fmt.Errorf("ambiguous command %s: matches %s", relPath, strings.Join(matches, ", "))
+	dir := projectRoot
+	for i, w := range words {
+		absPath := filepath.Join(dir, w)
+		fi, err := os.Stat(absPath)
+		if os.IsNotExist(err) {
+			switch matches := discover.StemMatches(dir, w); len(matches) {
+			case 0:
+				return "", 0, fmt.Errorf("command not found: %s", absPath)
+			case 1:
+				return filepath.Join(dir, matches[0]), i + 1, nil
+			default:
+				return "", 0, fmt.Errorf("ambiguous command %s: matches %s", strings.Join(words[:i+1], "/"), strings.Join(matches, ", "))
+			}
 		}
+		if err != nil {
+			return "", 0, fmt.Errorf("cannot resolve %s: %s", absPath, cli.Reason(err))
+		}
+		if fi.IsDir() {
+			dir = absPath
+			continue
+		}
+		if fi.Mode()&0o111 == 0 {
+			return "", 0, fmt.Errorf("command is not executable: %s", absPath)
+		}
+		return absPath, i + 1, nil
 	}
-	if errors.Is(err, syscall.ENOTDIR) {
-		// a token past a file: there is no such command
-		return "", fmt.Errorf("command not found: %s", absPath)
-	}
-	if err != nil {
-		return "", fmt.Errorf("cannot resolve %s: %s", absPath, cli.Reason(err))
-	}
-	if fi.IsDir() {
-		return "", &GroupError{Path: absPath}
-	}
-	if fi.Mode()&0o111 == 0 {
-		return "", fmt.Errorf("command is not executable: %s", absPath)
-	}
-
-	return absPath, nil
+	return "", 0, &GroupError{Path: dir}
 }

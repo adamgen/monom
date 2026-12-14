@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/adamgen/monom/internal/args"
 	"github.com/adamgen/monom/internal/check"
 	"github.com/adamgen/monom/internal/cli"
 	"github.com/adamgen/monom/internal/config"
@@ -56,6 +57,8 @@ func main() {
 		err = runInstall()
 	case "map":
 		err = runMap()
+	case "args":
+		err = runArgs()
 	case "version", "--version":
 		fmt.Println(version)
 		return
@@ -71,7 +74,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: mnmd <subcommand> [args...]")
-	fmt.Fprintln(os.Stderr, "subcommands: filter, root, pack, discover, check, install, map, version")
+	fmt.Fprintln(os.Stderr, "subcommands: filter, root, pack, discover, check, install, map, args, version")
 }
 
 // checkNudge prints a hint to stderr when the shell integration is not active
@@ -146,7 +149,7 @@ func runRoot() error {
 func runPack() error {
 	words := os.Args[2:]
 	debuglog.Log("[mnmd pack] words=(%s)", strings.Join(words, " "))
-	absPath, err := pack.Pack(words)
+	absPath, used, err := pack.Pack(words)
 	if err != nil {
 		var ge *pack.GroupError
 		if errors.As(err, &ge) {
@@ -156,8 +159,12 @@ func runPack() error {
 		debuglog.Log("[mnmd pack] failed: %v", err)
 		return cli.WrapError(err)
 	}
-	debuglog.Log("[mnmd pack] resolved: %s", absPath)
+	debuglog.Log("[mnmd pack] resolved: %s (%d of %d words)", absPath, used, len(words))
 	fmt.Println(absPath)
+	if used < len(words) {
+		// The rest are the command's arguments: say how many words named it.
+		fmt.Println(used)
+	}
 	return nil
 }
 
@@ -271,6 +278,23 @@ func runMap() error {
 	default:
 		return cli.WrapError(fmt.Errorf("unknown map subcommand %q (expected complete or resolve)", os.Args[2]))
 	}
+}
+
+// runArgs prints one flag's value from a command script's arguments. A value
+// flag that is absent prints nothing; a boolean prints true or false.
+func runArgs() error {
+	spec, rest, err := args.ParseSpec(os.Args[2:])
+	if err != nil {
+		return cli.WrapError(err)
+	}
+	value, found, err := args.Lookup(spec, rest)
+	if err != nil {
+		return cli.WrapError(err)
+	}
+	if found || spec.Boolean {
+		fmt.Println(value)
+	}
+	return nil
 }
 
 func runInstall() error {

@@ -13,7 +13,7 @@ cases:
     exit: 1
     stderr: |
       usage: mnmd <subcommand> [args...]
-      subcommands: filter, root, pack, discover, check, install, map, version
+      subcommands: filter, root, pack, discover, check, install, map, args, version
 
   - name: an unknown subcommand is named before the usage
     input: mnmd bogus
@@ -22,7 +22,7 @@ cases:
     stderr: |
       mnmd: unknown subcommand "bogus"
       usage: mnmd <subcommand> [args...]
-      subcommands: filter, root, pack, discover, check, install, map, version
+      subcommands: filter, root, pack, discover, check, install, map, args, version
 
   - name: version prints the stamped version and nothing else, even without the shell integration
     input: env -u MONOM_ACTIVE mnmd version

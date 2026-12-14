@@ -24,10 +24,9 @@ export function pack(root: string, words: string[]): Packed {
   const path = words.join("/");
   if (FILES.includes(path)) return { file: path };
   if (FILES.some((f) => f.startsWith(path + "/"))) return { group: true };
+  // Words after a command are its arguments; the site's commands ignore them.
   const under = FILES.find((f) => path.startsWith(f + "/"));
-  if (under) {
-    return { error: `command not found: ${root}/${path}` };
-  }
+  if (under) return { file: under };
 
   // Nothing at the path: the last word may be a stripped command name.
   const dir = path.slice(0, path.lastIndexOf("/") + 1);

@@ -53,6 +53,8 @@ Hidden and `_`-prefixed files and directories, `node_modules`, `vendor`, `__pyca
 
 A script's command name drops its file suffix: `scripts/setup.sh` is `monom scripts setup`, and the full `monom scripts setup.sh` still runs it. Only scripts, executables with a shebang, are stripped. When two scripts share a name (`build.sh`, `build.py`) both keep their suffix. When the name is already taken (`db.sh` beside a `db/` folder) the existing entry wins and the script is not registered. `mnmd check` reports both as errors. To keep every suffix, set `discover.strip-suffix = false`.
 
+**Arguments.** Words after a command are its arguments: `monom scripts setup --fast now` runs `scripts/setup.sh --fast now`. A command script reads its flags with `mnmd args`, the same way in any language: `env=$(mnmd args --short e env -- "$@")` gives the value of `--env prod`, `--env=prod` or `-e prod`, and `mnmd args --boolean dry-run -- "$@"` prints `true` or `false`.
+
 **How the root is found**, first match wins: `$_MONOM_PROJECT_ROOT` (what an alias pins), the nearest directory upward containing a file named `monom`, the nearest git root. The current directory alone is never a root.
 
 **The `monom` file** is optional and comes in two forms. An executable script with a shebang implements [hooks](architecture.md#hooks) (`complete`, `run`, `debug`, `config`) to customize anything. Any other file is declarative and is never executed:

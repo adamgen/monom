@@ -79,14 +79,34 @@ groups:
         exit: 1
         expect: "mnmd pack: command is not executable: {root}/tool"
 
-      - name: a token past a file is no command
+      - name: words after a command are its arguments, so pack also prints how many words named it
         files:
           monom: ""
           tool: {executable: true, content: "#!/bin/sh\n"}
-        input: mnmd pack tool extra
+        input: mnmd pack tool extra --flag
+        action: enter
+        expect: |
+          {root}/tool
+          1
+
+      - name: a stem followed by arguments resolves to its script
+        files:
+          monom: ""
+          tools/setup.sh: {executable: true, content: "#!/bin/sh\n"}
+        input: mnmd pack tools setup --fast
+        action: enter
+        expect: |
+          {root}/tools/setup.sh
+          2
+
+      - name: a word that names nothing is not an argument
+        files:
+          monom: ""
+          tools/lint: {executable: true, content: "#!/bin/sh\n"}
+        input: mnmd pack tools nope lint
         action: enter
         exit: 1
-        expect: "mnmd pack: command not found: {root}/tool/extra"
+        expect: "mnmd pack: command not found: {root}/tools/nope"
 
       - name: an exact path wins over a stem
         files:
