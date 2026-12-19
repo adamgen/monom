@@ -45,6 +45,8 @@ There is one compiled Go binary: `mnmd`.
 
 Every message `mnmd` prints is composed by monom. None carries the language runtime's or the operating system's own error text (`exit status 1`, `stat …: not a directory`), so its wording is part of the contract and holds for any implementation.
 
+**Error messages.** An error is one line on stderr, `<command>: <what went wrong>`, naming the path, word or value involved. When there is something the user can check or do about it, a second line follows: `hint: <what to do>`, such as the command to run or the line to add. `<command>` is what the user typed: `monom` for `pack` and `root`, which run when Enter is pressed on a `monom` line, and `mnmd <subcommand>` for the rest. `mnmd check` reports each problem on one line instead, with its fix after a `;` or in parentheses, then one summary line. An OS error is reworded by `internal/cli.Reason`: `does not exist`, `permission denied`, `a parent is not a directory`, `is a directory`, `cannot be read`.
+
 All subcommands read environment variables at startup — see [Environment Variables](#environment-variables) for the full reference. In shell scripts, the `_monom_cfg` function wrapper runs the config's hooks at call sites (`_monom_cfg complete`); it runs the config only when it is a hook script — see [Shell Files](#shell-files).
 
 ---
@@ -157,7 +159,7 @@ $ mnmd pack category1 sub_command1 --force now
 2
 ```
 
-A word that names nothing is never the start of the arguments: `mnmd pack category1 typo sub_command1` is `command not found: …/category1/typo`. Arguments begin only after a command.
+A word that names nothing is never the start of the arguments: `mnmd pack category1 typo sub_command1` fails with `"category1 typo" is not a command: there is no …/category1/typo`. Arguments begin only after a command.
 
 `mnmd pack --split <text>` takes its words from one text instead: a run hook's output, split on whitespace and taken literally. Its second and later lines are then the arguments themselves, one per line, since the caller does not have the words. `mnmd filter --split <text> [word...]` reads its leading words the same way, for the group listing after a hook.
 
@@ -245,7 +247,7 @@ It validates the **registered command set** — the `complete` hook's output, or
 
 `root-contents` severity resolves as: the project's `check.root-contents` setting, else the user's `MONOM_CHECK_ROOT_CONTENTS`, else `warning`. Values are `warning` or `error`.
 
-**Exit codes.** Warnings are printed but never change the exit code: a run with only warnings prints `✔ N commands OK, M warning(s)` and exits 0, so a fresh zero-config project passes. Any error exits 1, with `mnmd check: N error(s), M warning(s)` on stderr. It also exits 1 when the project cannot be inspected at all (no root, an unreadable config, a failing `complete` hook).
+**Exit codes.** Warnings are printed but never change the exit code: a run with only warnings prints `✔ N commands OK, M warnings` and exits 0, so a fresh zero-config project passes. Any error exits 1, with `mnmd check: N errors, M warnings (listed above)` on stderr. It also exits 1 when the project cannot be inspected at all (no root, an unreadable config, a failing `complete` hook).
 
 Intended to be run by the CLI author during development and in CI. Not called on the completion or execution path.
 
@@ -448,7 +450,7 @@ The hook's **exit code selects the behavior**:
 | exit 0, empty stdout | Hook absent, or present and declining. Falls back to the user's original args. These two cases are deliberately indistinguishable. |
 | exit 0, non-empty stdout | Passes the output to `mnmd pack --split` in place of the original args: pack splits it into words on whitespace and takes them literally, so a `*`, `?` or `[` in it is never a glob, in either shell. |
 | exit 3 | The group signal: the typed tokens name a category the hook owns (e.g. a command-map category with no directory on disk). Renders the same command-group listing as pack's exit 3 and returns 1. Any hook output is ignored — the signal is payload-free by contract. |
-| other non-zero exit | Hook present and failed. Forwards the hook's stderr to the user, returns the hook's exit code, and does not call `mnmd pack` or exec anything. |
+| other non-zero exit | Hook present and failed. Prints `monom: the run hook failed: "<config> run" exited with status N`, then the hook's stderr, returns the hook's exit code, and does not call `mnmd pack` or exec anything. |
 
 Exit 3 is therefore not available to run hooks as an ordinary failure code — see `internal/cli/TRADEOFFS.md`.
 

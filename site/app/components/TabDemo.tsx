@@ -47,7 +47,10 @@ function run(input: string): Line[] {
   const packed = pack(ROOT, args);
   if ("file" in packed) return [{ kind: "out", text: commands[commandOf[packed.file]] }];
   if ("group" in packed) return groupMessage(`'${args[args.length - 1]}' is a command group`, args);
-  return [{ kind: "err", text: `mnmd pack: ${packed.error}` }];
+  return [
+    { kind: "err", text: `monom: ${packed.error}` },
+    { kind: "err", text: `hint: ${packed.hint}` },
+  ];
 }
 
 type TabResult = { input: string; list?: Line };

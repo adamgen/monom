@@ -33,7 +33,7 @@ func ParseSpec(argv []string) (Spec, []string, error) {
 			continue
 		case "--short":
 			if i+1 >= len(argv) || len([]rune(argv[i+1])) != 1 {
-				return spec, nil, errors.New("--short takes one character")
+				return spec, nil, errors.New("--short takes one character, as in: --short e")
 			}
 			i++
 			spec.Short = argv[i]
@@ -83,7 +83,7 @@ func Lookup(spec Spec, args []string) (string, bool, error) {
 			value, found = strings.TrimPrefix(a, long+"="), true
 		case a == long || (short != "" && a == short):
 			if i+1 >= len(args) {
-				return "", false, fmt.Errorf("%s needs a value", a)
+				return "", false, fmt.Errorf("%s needs a value: %s <value>", a, a)
 			}
 			i++
 			value, found = args[i], true

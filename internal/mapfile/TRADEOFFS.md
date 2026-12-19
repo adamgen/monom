@@ -24,7 +24,7 @@ Decisions here were contested. The code shows *what* the map does; this file rec
 
 **Why.** The silent no-match is what makes the map an *overlay*: legacy scripts live in the map, new commands are written as ordinary tree files, and both coexist in one CLI with no mode switch. It is also the migration story — moving a script into the tree is just deleting its map entry. An authoritative map would force brownfield projects to register every command forever, reproducing the boilerplate monom exists to kill.
 
-**What it costs.** A typo in a *mapped* command name surfaces as pack's generic `command not found` against a tree path that never existed, not as a map-aware message. `mnmd check` cannot catch typos the user types, only broken map entries; the error quality for this case is deliberately sacrificed to the overlay behavior.
+**What it costs.** A typo in a *mapped* command name surfaces as pack's generic `"<words>" is not a command: there is no <path>`, naming a tree path that never existed, not as a map-aware message. `mnmd check` cannot catch typos the user types, only broken map entries; the error quality for this case is deliberately sacrificed to the overlay behavior.
 
 ---
 
@@ -48,7 +48,7 @@ Decisions here were contested. The code shows *what* the map does; this file rec
 
 **Why.** `mnmd pack` is the sole resolver: it already validates existence and executability for every command, mapped or not, and the shell already renders its errors. A second validation site would duplicate that contract and inevitably drift from it. Development-time diagnosis belongs to `mnmd check`, which validates every target with full map context.
 
-**What it costs.** A broken target at run time surfaces as pack's `command not found: <root>/<target>` — naming the target path rather than the command the user typed, one step removed from the map entry that caused it.
+**What it costs.** A broken target at run time surfaces as pack's `"<target words>" is not a command: there is no <root>/<target>` — naming the target path rather than the command the user typed, one step removed from the map entry that caused it.
 
 ---
 

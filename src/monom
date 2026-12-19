@@ -65,10 +65,11 @@ _setup_monom() {
     export _MONOM_USER_CONFIG="$_MONOM_PROJECT_ROOT/monom"
     _monom_log "[_setup_monom] short-circuit: using existing root=$_MONOM_PROJECT_ROOT"
   else
-    local root root_err
-    root=$(mnmd root 2>/tmp/_monom_root_err) || {
-      root_err=$(cat /tmp/_monom_root_err 2>/dev/null)
-      _monom_log "[_setup_monom] mnmd root failed: $root_err"
+    # mnmd root's error says why there is no project and what to do; it
+    # reaches the user on Enter, and the completion handlers silence it.
+    local root
+    root=$(mnmd root) || {
+      _monom_log "[_setup_monom] mnmd root failed"
       return 1
     }
 
@@ -87,7 +88,7 @@ _setup_monom() {
   case "$debug_candidate" in
     '') ;; # hook absent or printed nothing: inherited global stands
     *$'\n'*)
-      echo "monom: ignoring debug hook: multiline output" >&2
+      echo "monom: ignoring the debug hook's output: it must be one line, the path of a log file" >&2
       _monom_log "[_setup_monom] debug hook printed multiline output; keeping inherited MONOM_DEBUG_LOG"
       ;;
     *)
@@ -96,7 +97,7 @@ _setup_monom() {
       if ( : >> "$debug_candidate" ) 2>/dev/null; then
         export MONOM_DEBUG_LOG="$debug_candidate"
       else
-        echo "monom: ignoring debug hook: path not writable: $debug_candidate" >&2
+        echo "monom: ignoring the debug hook's log file $debug_candidate: it cannot be written to" >&2
         _monom_log "[_setup_monom] debug hook path not writable: $debug_candidate; keeping inherited MONOM_DEBUG_LOG"
       fi
       ;;
@@ -145,10 +146,7 @@ _monom_scoped() {
 monom() { _monom_scoped _monom_run "$@"; }
 
 _monom_run() {
-  if ! _setup_monom; then
-    echo "monom: no project root found" >&2
-    return 1
-  fi
+  _setup_monom || return 1
 
   if [ $# -eq 0 ]; then
     _monom_list_group "monom"
@@ -175,7 +173,7 @@ _monom_run() {
     return 1
   fi
   if [ "$hook_status" -ne 0 ]; then
-    echo "monom: run hook failed (exit $hook_status)" >&2
+    echo "monom: the run hook failed: \"$_MONOM_USER_CONFIG run\" exited with status $hook_status" >&2
     [ -s "$hook_err" ] && cat "$hook_err" >&2
     rm -f "$hook_err"
     return "$hook_status"

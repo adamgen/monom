@@ -35,13 +35,17 @@ groups:
         input: mnmd pack nope
         action: enter
         exit: 1
-        expect: "mnmd pack: command not found: {root}/nope"
+        expect: |
+          monom: "nope" is not a command: there is no {root}/nope
+          hint: run "monom" or press Tab to see the commands
 
       - name: no tokens is an error
         input: mnmd pack
         action: enter
         exit: 1
-        expect: "mnmd pack: no command tokens provided"
+        expect: |
+          monom: no command given
+          hint: give the words you would type after monom, as in: mnmd pack db migrate
 
   - name: empty group
     root: fixtures/hooks-project
@@ -66,7 +70,9 @@ groups:
         input: mnmd pack build
         action: enter
         exit: 1
-        expect: "mnmd pack: ambiguous command build: matches build.py, build.sh"
+        expect: |
+          monom: "build" names more than one script: build.py, build.sh
+          hint: type the full name, as in: monom build.py; or rename the scripts so each has its own name
 
   - name: temp projects
     files:
@@ -77,7 +83,9 @@ groups:
         input: mnmd pack tool
         action: enter
         exit: 1
-        expect: "mnmd pack: command is not executable: {root}/tool"
+        expect: |
+          monom: "tool" is not executable: {root}/tool
+          hint: make it executable with: chmod +x {root}/tool
 
       - name: words after a command are its arguments, so pack also prints how many words named it
         files:
@@ -106,7 +114,9 @@ groups:
         input: mnmd pack tools nope lint
         action: enter
         exit: 1
-        expect: "mnmd pack: command not found: {root}/tools/nope"
+        expect: |
+          monom: "tools nope" is not a command: there is no {root}/tools/nope
+          hint: run "monom tools" or press Tab to see the commands in tools
 
       - name: an exact path wins over a stem
         files:
@@ -122,7 +132,9 @@ groups:
         input: mnmd pack release
         action: enter
         exit: 1
-        expect: "mnmd pack: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+        expect: |
+          monom: not in a project: neither {root} nor any directory above it has a monom file or a .git
+          hint: cd into a project, or make this directory one with: touch monom
 
   - name: --split
     files:
@@ -142,4 +154,6 @@ groups:
         input: mnmd pack --split "tool*"
         action: enter
         exit: 1
-        expect: "mnmd pack: command not found: {root}/tool*"
+        expect: |
+          monom: "tool*" is not a command: there is no {root}/tool*
+          hint: run "monom" or press Tab to see the commands

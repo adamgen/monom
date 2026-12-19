@@ -61,14 +61,18 @@ groups:
         input: mnmd root
         action: enter
         exit: 1
-        expect: "mnmd root: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+        expect: |
+          monom: not in a project: neither {root} nor any directory above it has a monom file or a .git
+          hint: cd into a project, or make this directory one with: touch monom
 
       - name: a directory named monom is not a marker
         files: {monom/: }
         input: mnmd root
         action: enter
         exit: 1
-        expect: "mnmd root: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+        expect: |
+          monom: not in a project: neither {root} nor any directory above it has a monom file or a .git
+          hint: cd into a project, or make this directory one with: touch monom
 
       - name: a git directory marks the root when there is no monom file
         files: {.git/: , a/b/: }

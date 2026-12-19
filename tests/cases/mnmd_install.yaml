@@ -65,7 +65,9 @@ cases:
     input: mnmd install
     action: enter
     exit: 1
-    stderr: 'mnmd install: unsupported shell: "/usr/bin/fish" (only zsh and bash are supported)'
+    stderr: |
+      mnmd install: unsupported shell: $SHELL is "/usr/bin/fish", and monom supports only zsh and bash
+      hint: add this line to your shell's rc file yourself: source "{tree}/src/monom"
 
   - name: a refused shell writes nothing
     env: {SHELL: /usr/bin/fish}
@@ -78,7 +80,9 @@ cases:
     input: mnmd install
     action: enter
     exit: 1
-    expect: 'mnmd install: unsupported shell: "" (only zsh and bash are supported)'
+    expect: |
+      mnmd install: unsupported shell: $SHELL is "", and monom supports only zsh and bash
+      hint: add this line to your shell's rc file yourself: source "{tree}/src/monom"
 
   - name: with both .bash_profile and .bashrc, bash uses .bash_profile
     env: {SHELL: /bin/bash}

@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/adamgen/monom/internal/config"
@@ -136,13 +137,13 @@ func Discover(projectRoot string, declared []string, settings config.Settings) R
 
 		switch {
 		case strings.ContainsRune(rel, ' '):
-			res.Skipped = append(res.Skipped, Skipped{Path: rel, Reason: "path contains a space, which cannot be typed as a command token"})
+			res.Skipped = append(res.Skipped, Skipped{Path: rel, Reason: "its path has a space, so it cannot be typed as a command; rename it"})
 		case config.HasShebang(p):
 			res.Commands = append(res.Commands, Command{Path: rel, Via: ViaShebang})
 		case NamePattern.MatchString(name):
 			res.Commands = append(res.Commands, Command{Path: rel, Via: ViaPattern})
 		default:
-			res.Skipped = append(res.Skipped, Skipped{Path: rel, Reason: "no shebang, and the name does not match " + NamePattern.String()})
+			res.Skipped = append(res.Skipped, Skipped{Path: rel, Reason: "it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file"})
 		}
 		return nil
 	})
@@ -198,17 +199,17 @@ func isExecutableFile(p string) bool {
 // not name an executable regular file inside the root, or "".
 func validateDeclared(projectRoot, rel string) string {
 	if strings.ContainsRune(rel, ' ') {
-		return "declared command " + rel + ": path contains a space, which cannot be typed as a command token"
+		return "declared command " + strconv.Quote(rel) + " has a space in its path, so it cannot be typed as a command; rename it"
 	}
 	p := filepath.Join(projectRoot, filepath.FromSlash(rel))
 	fi, err := os.Stat(p)
 	switch {
 	case err != nil:
-		return "declared command " + rel + ": not found"
+		return "declared command " + strconv.Quote(rel) + " does not exist (declarations are paths from the project root)"
 	case fi.IsDir():
-		return "declared command " + rel + ": is a directory"
+		return "declared command " + strconv.Quote(rel) + " is a directory; declare the commands inside it"
 	case fi.Mode()&0o111 == 0:
-		return "declared command " + rel + ": not executable"
+		return "declared command " + strconv.Quote(rel) + " is not executable (chmod +x " + rel + ")"
 	}
 	return ""
 }
