@@ -8,6 +8,8 @@ The declarative cases are the end-to-end suite and the specification of monom's 
 MONOM_TREE=/path/to/other-build make test-cases
 ```
 
+`make test-cases-rust` does this for the Rust port in `rust/`.
+
 | The test is… | Write a… | Where |
 | --- | --- | --- |
 | anything observable from outside: a line typed, then Enter or Tab, and what the user sees; `mnmd` subcommands called directly; stdin streams; files a command writes; env vars | **declarative case** | `tests/cases/*.yaml` |
