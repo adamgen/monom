@@ -352,6 +352,7 @@ groups:
       .: x
       f: x
       f/g: x
+      F: x
     cases:
       - {name: b, input: x, action: enter, expect: ""}
   - name: not a mapping
@@ -370,6 +371,7 @@ groups:
 		"files must be a mapping of path: content",
 		`file path "." must be relative`,
 		`file "f" cannot also hold "f/g"`,
+		`file path "F" differs from "f" only in case`,
 	)
 }
 
