@@ -7,7 +7,7 @@ import { ENTRIES } from "./project";
 export type Packed =
   | { file: string } // runs this file
   | { group: true } // a command group: exit 3
-  | { error: string }; // what mnmd pack prints
+  | { error: string; hint: string }; // what monom prints, after "monom: " and "hint: "
 
 const COMMANDS = ENTRIES.filter((e) => e.outcome === "command");
 const FILES = COMMANDS.map((e) => e.path);
@@ -38,7 +38,25 @@ export function pack(root: string, words: string[]): Packed {
   if (matches.length === 1) return { file: matches[0] };
   if (matches.length > 1) {
     const names = matches.map((f) => f.slice(dir.length)).sort();
-    return { error: `ambiguous command ${path}: matches ${names.join(", ")}` };
+    const full = [...words.slice(0, -1), names[0]].join(" ");
+    return {
+      error: `"${words.join(" ")}" names more than one script: ${names.join(", ")}`,
+      hint: `type the full name, as in: monom ${full}; or rename the scripts so each has its own name`,
+    };
   }
-  return { error: `command not found: ${root}/${path}` };
+  return notFound(root, words);
+}
+
+/** internal/pack's notFound: the first words that name nothing, and where to look instead. */
+function notFound(root: string, words: string[]): Packed {
+  let n = 1;
+  while (n < words.length && FILES.some((f) => f.startsWith(words.slice(0, n).join("/") + "/"))) n++;
+  const typed = words.slice(0, n);
+  const group = typed.slice(0, -1).join(" ");
+  return {
+    error: `"${typed.join(" ")}" is not a command: there is no ${root}/${typed.join("/")}`,
+    hint: group
+      ? `run "monom ${group}" or press Tab to see the commands in ${group}`
+      : `run "monom" or press Tab to see the commands`,
+  };
 }

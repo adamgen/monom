@@ -98,7 +98,7 @@ export function ErrorBoundary() {
         {"\n"}
         <span className="is-err">
           {notFound
-            ? "mnmd pack: command not found: /this-page"
+            ? 'monom: "this-page" is not a command: there is no /this-page\nhint: run "monom" or press Tab to see the commands'
             : "monom: something went wrong rendering this page"}
         </span>
       </pre>

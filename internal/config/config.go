@@ -103,15 +103,20 @@ func Load(path string) (*File, error) {
 		return f, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("monom config file %s: %s", path, cli.Reason(err))
+		return nil, cannotRead(path, err)
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("monom config file %s is not a regular file", path)
+		kind := "not a regular file"
+		if fi.IsDir() {
+			kind = "a directory"
+		}
+		return nil, cli.Hint(fmt.Errorf("the monom config file %s is %s", path, kind),
+			"monom reads its config from a file named monom at the project root; rename what is there now")
 	}
 
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("monom config file %s: %s", path, cli.Reason(err))
+		return nil, cannotRead(path, err)
 	}
 
 	if bytes.HasPrefix(content, []byte("#!")) {
@@ -205,7 +210,7 @@ func (s *Settings) set(key, value string) string {
 		s.StripSuffix = &v
 		return ""
 	default:
-		return fmt.Sprintf("unknown setting %q", key)
+		return fmt.Sprintf("unknown setting %q (the settings are %s, %s and %s)", key, KeyRootContents, KeyDiscoverHide, KeyStripSuffix)
 	}
 }
 
@@ -267,15 +272,16 @@ func RunHook(script, hook string) ([]byte, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		reason := "could not be started; check that its #! line names an interpreter that is installed"
 		var exit *exec.ExitError
-		reason := "could not be run"
 		if errors.As(err, &exit) {
-			reason = fmt.Sprintf("exit %d", exit.ExitCode())
+			reason = fmt.Sprintf("exited with status %d", exit.ExitCode())
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			reason += ": " + msg
+		msg := fmt.Sprintf("%q %s", script+" "+hook, reason)
+		if out := strings.TrimSpace(stderr.String()); out != "" {
+			msg += ": " + out
 		}
-		return nil, errors.New(reason)
+		return nil, errors.New(msg)
 	}
 	return stdout.Bytes(), nil
 }
@@ -297,4 +303,8 @@ func (f *File) ProjectSettings() Settings {
 		return settings
 	}
 	return Settings{}
+}
+
+func cannotRead(path string, err error) error {
+	return cli.Hint(fmt.Errorf("cannot read the monom config file %s: %s", path, cli.Reason(err)), "check its permissions")
 }

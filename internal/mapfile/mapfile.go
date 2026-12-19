@@ -11,11 +11,11 @@
 package mapfile
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -67,12 +67,17 @@ func Load(rootDir string) (*Node, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("no %s found at project root %s", FileName, rootDir)
+			return nil, cli.Hint(fmt.Errorf("there is no %s in the project root %s", FileName, rootDir),
+				"create it, or stop calling mnmd map from the monom config file")
 		}
-		return nil, fmt.Errorf("%s: %s", path, cli.Reason(err))
+		return nil, cli.Hint(fmt.Errorf("cannot read %s: %s", path, cli.Reason(err)), "check its permissions")
 	}
 	defer f.Close()
-	return Parse(f)
+	m, err := Parse(f)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return m, nil
 }
 
 // Parse decodes a command map from r. It uses a token-stream walk rather than
@@ -80,8 +85,19 @@ func Load(rootDir string) (*Node, error) {
 // to the last occurrence — are a hard error instead of a silently swallowed
 // command.
 func Parse(r io.Reader) (*Node, error) {
-	dec := json.NewDecoder(r)
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("cannot be read: %s", cli.Reason(err))
+	}
+	root, err := parse(json.NewDecoder(bytes.NewReader(data)))
+	var je *jsonError
+	if errors.As(err, &je) && !je.eof {
+		return nil, syntaxAt(data)
+	}
+	return root, err
+}
 
+func parse(dec *json.Decoder) (*Node, error) {
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, invalidJSON(err)
@@ -147,7 +163,7 @@ func parseObject(dec *json.Decoder, path string) (*Node, error) {
 			runTarget = target
 
 		case reservedNames[key]:
-			return nil, fmt.Errorf("key %q at %s is reserved for future per-command hooks", key, at())
+			return nil, fmt.Errorf("key %q at %s is reserved for future per-command hooks; rename it", key, at())
 
 		default:
 			if err := validateName(key); err != nil {
@@ -320,13 +336,31 @@ func Resolve(root *Node, words []string) (string, error) {
 
 // invalidJSON words a decode error without the decoder's own text, which is
 // the language runtime's: only a truncated file gets more than "invalid JSON".
+// jsonError is a JSON syntax error found while walking the tokens; Parse
+// replaces it with one that says where.
+type jsonError struct{ eof bool }
+
+func (e *jsonError) Error() string {
+	if e.eof {
+		return `invalid JSON: the file ends early (a } or " is missing)`
+	}
+	return "invalid JSON"
+}
+
 func invalidJSON(err error) error {
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return errors.New("invalid JSON: unexpected end of file")
+	return &jsonError{eof: errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)}
+}
+
+// syntaxAt locates the first JSON syntax error in data: the decoder reads
+// left to right and stops at it, so it is the one the walk hit.
+func syntaxAt(data []byte) error {
+	var v any
+	var se *json.SyntaxError
+	if err := json.Unmarshal(data, &v); !errors.As(err, &se) || se.Offset < 1 {
+		return errors.New("invalid JSON")
 	}
-	var pathErr *fs.PathError
-	if errors.As(err, &pathErr) {
-		return fmt.Errorf("%s: %s", FileName, cli.Reason(err))
-	}
-	return errors.New("invalid JSON")
+	at := data[:se.Offset-1]
+	line := bytes.Count(at, []byte("\n")) + 1
+	col := len(at) - bytes.LastIndexByte(at, '\n')
+	return fmt.Errorf("invalid JSON at line %d, column %d", line, col)
 }
