@@ -8,6 +8,7 @@ package check
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -44,6 +45,9 @@ const (
 
 // UserSeverityEnv is the user-level (global) setting for the root-contents
 // severity. A project's `check.root-contents` setting overrides it.
+// ErrNoRoot is returned when default discovery has no project root to walk.
+var ErrNoRoot = errors.New("no project root to discover commands in")
+
 const UserSeverityEnv = "MONOM_CHECK_ROOT_CONTENTS"
 
 // Problem is one finding.
@@ -129,7 +133,8 @@ func Check(in Input) (Report, error) {
 			settings = settings.Merge(hookSettings)
 		}
 		if completeOut, err = config.RunHook(in.UserConfig, "complete"); err != nil {
-			return rep, fmt.Errorf("%s complete hook failed: %w", in.UserConfig, err)
+			return rep, cli.Hint(fmt.Errorf("the complete hook failed: %w", err),
+				fmt.Sprintf("run %q to see the error; it must exit 0 and print one command path per line", in.UserConfig+" complete"))
 		}
 	case config.InertScript:
 		rootContents = append(rootContents, fmt.Sprintf("%s has a shebang but is not executable, so its hooks never run (chmod +x %s)", in.UserConfig, in.UserConfig))
@@ -138,7 +143,7 @@ func Check(in Input) (Report, error) {
 	rep.Commands = nonEmptyLines(completeOut)
 	if len(rep.Commands) == 0 {
 		if in.Root == "" {
-			return rep, fmt.Errorf("default discovery needs a project root, and none was found")
+			return rep, ErrNoRoot
 		}
 		res := discover.Discover(in.Root, cfg.Declared, settings)
 		rep.Commands = res.Paths()
@@ -150,16 +155,16 @@ func Check(in Input) (Report, error) {
 			errorf(CommandNames, "%s", msg)
 		}
 		for _, s := range res.Skipped {
-			rootContents = append(rootContents, fmt.Sprintf("executable not registered: %s (%s); add a shebang, rename it, or declare it in the monom config file", s.Path, s.Reason))
+			rootContents = append(rootContents, fmt.Sprintf("executable not registered: %s: %s", s.Path, s.Reason))
 		}
 		for _, d := range res.Unreadable {
-			rootContents = append(rootContents, fmt.Sprintf("directory could not be read, so its commands are not registered: %s", d))
+			rootContents = append(rootContents, fmt.Sprintf("directory could not be read, so its commands are not registered: %s (check its permissions)", d))
 		}
 	}
 
 	for _, c := range rep.Commands {
 		if hasSpaceInSegment(c) {
-			errorf(PathSpaces, "path has space in segment: %q", c)
+			errorf(PathSpaces, "%q has a space in its path, so it cannot be typed as a command; rename it", c)
 		}
 	}
 
@@ -201,7 +206,7 @@ func checkMap(rootDir string) []string {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return []string{fmt.Sprintf("%s: cannot open: %v", mapfile.FileName, err)}
+		return []string{fmt.Sprintf("%s cannot be read: %s", mapfile.FileName, cli.Reason(err))}
 	}
 	defer f.Close()
 
@@ -253,7 +258,7 @@ func checkTarget(rootDir, cmdPath, target string) []string {
 		return []string{fmt.Sprintf("%s: target of %q is a directory: %s", mapfile.FileName, cmdPath, target)}
 	}
 	if fi.Mode()&0o111 == 0 {
-		return []string{fmt.Sprintf("%s: target of %q is not executable: %s", mapfile.FileName, cmdPath, target)}
+		return []string{fmt.Sprintf("%s: target of %q is not executable: %s (chmod +x %s)", mapfile.FileName, cmdPath, target, target)}
 	}
 	return nil
 }

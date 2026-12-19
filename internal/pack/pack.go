@@ -1,6 +1,7 @@
 package pack
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,7 +50,7 @@ func (e *GroupError) ExitCode() int { return cli.ExitCodes.GroupError }
 // job via the `complete` discovery hook.
 func Pack(words []string) (string, int, error) {
 	if len(words) == 0 {
-		return "", 0, fmt.Errorf("no command tokens provided")
+		return "", 0, cli.Hint(errors.New("no command given"), "give the words you would type after monom, as in: mnmd pack db migrate")
 	}
 
 	projectRoot, err := root.FindProjectRoot()
@@ -64,24 +65,38 @@ func Pack(words []string) (string, int, error) {
 		if os.IsNotExist(err) {
 			switch matches := discover.StemMatches(dir, w); len(matches) {
 			case 0:
-				return "", 0, fmt.Errorf("command not found: %s", absPath)
+				return "", 0, notFound(words[:i+1], absPath)
 			case 1:
 				return filepath.Join(dir, matches[0]), i + 1, nil
 			default:
-				return "", 0, fmt.Errorf("ambiguous command %s: matches %s", strings.Join(words[:i+1], "/"), strings.Join(matches, ", "))
+				full := strings.Join(append(append([]string{}, words[:i]...), matches[0]), " ")
+				return "", 0, cli.Hint(
+					fmt.Errorf("%q names more than one script: %s", strings.Join(words[:i+1], " "), strings.Join(matches, ", ")),
+					fmt.Sprintf("type the full name, as in: monom %s; or rename the scripts so each has its own name", full))
 			}
 		}
 		if err != nil {
-			return "", 0, fmt.Errorf("cannot resolve %s: %s", absPath, cli.Reason(err))
+			return "", 0, cli.Hint(fmt.Errorf("cannot open %s: %s", absPath, cli.Reason(err)), "check the permissions of that path and of the directories above it")
 		}
 		if fi.IsDir() {
 			dir = absPath
 			continue
 		}
 		if fi.Mode()&0o111 == 0 {
-			return "", 0, fmt.Errorf("command is not executable: %s", absPath)
+			return "", 0, cli.Hint(fmt.Errorf("%q is not executable: %s", strings.Join(words[:i+1], " "), absPath), "make it executable with: chmod +x "+absPath)
 		}
 		return absPath, i + 1, nil
 	}
 	return "", 0, &GroupError{Path: dir}
+}
+
+// notFound reports typed words that name nothing, and where to look instead:
+// the group they were typed in.
+func notFound(typed []string, absPath string) error {
+	look := `run "monom" or press Tab to see the commands`
+	if group := typed[:len(typed)-1]; len(group) > 0 {
+		g := strings.Join(group, " ")
+		look = fmt.Sprintf("run %q or press Tab to see the commands in %s", "monom "+g, g)
+	}
+	return cli.Hint(fmt.Errorf("%q is not a command: there is no %s", strings.Join(typed, " "), absPath), look)
 }

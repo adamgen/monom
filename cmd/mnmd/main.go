@@ -98,19 +98,30 @@ func handleError(sub string, err error) {
 	if err == nil {
 		return
 	}
+	code := cli.ExitCodes.Error
 	var ce cli.CodedError
 	if errors.As(err, &ce) {
-		if ce.ExitCode() != cli.ExitCodes.GroupError {
-			fmt.Fprintln(os.Stderr, "mnmd "+sub+":", ce)
-		}
-		os.Exit(ce.ExitCode())
+		code = ce.ExitCode()
 	}
-	fmt.Fprintln(os.Stderr, "mnmd "+sub+":", err)
-	os.Exit(cli.ExitCodes.Error)
+	if code != cli.ExitCodes.GroupError {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", errorPrefix(sub), err)
+		if hint := cli.HintOf(err); hint != "" {
+			fmt.Fprintln(os.Stderr, "hint: "+hint)
+		}
+	}
+	os.Exit(code)
 }
 
-// runFilter always exits 0 — any error results in empty output per spec.
-// It is exempt from the CodedError dispatch.
+// errorPrefix names the command the user typed. pack and root run when the
+// user presses Enter on a monom line, so their errors speak as monom.
+func errorPrefix(sub string) string {
+	switch sub {
+	case "pack", "root":
+		return "monom"
+	}
+	return "mnmd " + sub
+}
+
 func runFilter() {
 	defer func() { recover() }() //nolint:errcheck
 
@@ -231,6 +242,9 @@ func runCheck() error {
 		UserConfig:   userConfig,
 		UserSeverity: os.Getenv(check.UserSeverityEnv),
 	})
+	if errors.Is(err, check.ErrNoRoot) {
+		err = rootErr
+	}
 	if err != nil {
 		debuglog.Log("[mnmd check] failed: %v", err)
 		return cli.WrapError(err)
@@ -243,14 +257,14 @@ func runCheck() error {
 	warns := report.Count(config.SeverityWarning)
 	debuglog.Log("[mnmd check] commands=%d errors=%d warnings=%d", len(report.Commands), errs, warns)
 	if errs > 0 {
-		return cli.WrapError(fmt.Errorf("%d error(s), %d warning(s)", errs, warns))
+		return cli.WrapError(fmt.Errorf("%s, %s (listed above)", count(errs, "error"), count(warns, "warning")))
 	}
-	summary := fmt.Sprintf("✔ %d commands OK", len(report.Commands))
+	summary := fmt.Sprintf("✔ %s OK", count(len(report.Commands), "command"))
 	if report.Discovered {
 		summary += " (default discovery)"
 	}
 	if warns > 0 {
-		summary += fmt.Sprintf(", %d warning(s)", warns)
+		summary += ", " + count(warns, "warning")
 	}
 	fmt.Println(summary)
 	return nil
@@ -319,10 +333,19 @@ func runArgs() error {
 func runInstall() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return cli.WrapError(errors.New("could not determine the binary's own path"))
+		return cli.WrapError(cli.Hint(errors.New("cannot find the path of the running mnmd binary"),
+			"run mnmd by its full path, from a monom release or checkout"))
 	}
 	if err := install.Run(exe); err != nil {
 		return cli.WrapError(err)
 	}
 	return nil
+}
+
+// count is "1 error" or "2 errors".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }

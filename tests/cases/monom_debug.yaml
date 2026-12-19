@@ -83,7 +83,7 @@ groups:
           [ "$(wc -c < global.log)" -gt "$g" ] && ls *.log
         action: enter
         expect: |
-          monom: ignoring debug hook: multiline output
+          monom: ignoring the debug hook's output: it must be one line, the path of a log file
           ran release
           global.log
 
@@ -113,7 +113,7 @@ groups:
           [ "$(wc -c < global.log)" -gt "$g" ] && ls
         action: enter
         expect: |
-          monom: ignoring debug hook: path not writable: {root}/no-such-dir/debug.log
+          monom: ignoring the debug hook's log file {root}/no-such-dir/debug.log: it cannot be written to
           ran release
           global.log
           monom

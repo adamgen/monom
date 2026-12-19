@@ -45,3 +45,15 @@ The same reasoning applies to documentation: duplicating the values into `archit
 ## `filter` is exempt from the whole mechanism
 
 `runFilter` calls `os.Exit(0)` directly and never reaches the dispatch tail. This is not an oversight — filter is constitutionally forbidden from exiting non-zero, so participating in an exit-code mechanism would be meaningless at best and dangerous at worst. See `internal/filter/TRADEOFFS.md`.
+
+---
+
+## pack and root report errors as `monom`
+
+**Chosen:** an error from `mnmd pack` or `mnmd root` starts with `monom:`, as in `monom: "nope" is not a command: …`. Every other subcommand's error starts with `mnmd <subcommand>:`.
+
+**Rejected:** (a) the `mnmd <subcommand>:` prefix for every subcommand. (b) The shell rewriting the prefix of pack's stderr before showing it.
+
+**Why.** These two run when the user presses Enter on a `monom` line. With (a), a user who typed `monom deploy` reads `mnmd pack: command not found`, an error from a program they never ran. That points them at monom's plumbing instead of at what they typed. (b) gets the same text with string handling in the shell, which the constitution keeps out of `src/`. It would also need a second rewrite for root's error, which `_setup_monom` passes through on Enter.
+
+**What it costs.** Running `mnmd pack` or `mnmd root` directly also prints `monom:`, even though `monom` did not run. Only scripts and debugging call them directly.

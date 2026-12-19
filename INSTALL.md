@@ -141,7 +141,7 @@ If they plan to build their own CLI next, a project needs no config at all: any 
 | zsh: `monom` runs, but Tab does nothing | The `source` line comes before `compinit` in `~/.zshrc`, so the completion was never registered. | Show the user the order. Offer to move the line below `compinit` (or below the framework line that calls it, e.g. `source $ZSH/oh-my-zsh.sh`). |
 | Linux bash: works with `bash -lic` but not in a new terminal tab | Install wrote to `~/.bash_profile`, which login shells read. Most Linux terminals start non-login shells, which read `~/.bashrc`. | Check whether `~/.bash_profile` sources `~/.bashrc`. If it doesn't, ask the user whether to add the `source` line to `~/.bashrc` too. |
 | Shell startup prints `no such file or directory: .../src/monom` | The install tree was moved or deleted after install, or install ran from a copied binary. | Remove the stale line from the rc file. Re-run step 3. |
-| `monom: no project root found` | The current directory isn't inside a project: no `monom` file here or in any parent, no git repository, and no alias pinning `_MONOM_PROJECT_ROOT`. | Not an install problem. `cd` into a project, or `touch monom` at the directory that should be the root. |
+| `monom: not in a project: …` | The current directory isn't inside a project: no `monom` file here or in any parent, no git repository, and no alias pinning `_MONOM_PROJECT_ROOT`. | Not an install problem. `cd` into a project, or `touch monom` at the directory that should be the root. |
 | Something else | — | Set `MONOM_DEBUG_LOG=/tmp/monom.log`, reproduce the problem, and read the log. |
 
 ## Updating

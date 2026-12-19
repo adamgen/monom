@@ -60,7 +60,7 @@ export const cmd = (path: string) => `monom ${path.split("/").join(" ")}`;
 
 export const warnings = ENTRIES.filter((e) => e.outcome === "warn").map(
   (e) =>
-    `warning: [root-contents] executable not registered: ${e.path} (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file`,
+    `warning: [root-contents] executable not registered: ${e.path}: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file`,
 );
 
 export const DISCOVER = ["$ mnmd discover", ...paths].join("\n");
@@ -68,7 +68,7 @@ export const DISCOVER = ["$ mnmd discover", ...paths].join("\n");
 export const CHECK = [
   "$ mnmd check",
   ...warnings,
-  `✔ ${paths.length} commands OK (default discovery), ${warnings.length} warning(s)`,
+  `✔ ${paths.length} commands OK (default discovery), ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`,
 ].join("\n");
 
 export const LANG_LABEL: Record<Lang, string> = {
