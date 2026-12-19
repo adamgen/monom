@@ -453,6 +453,7 @@ func (l *loader) files(n *yaml.Node, ctx string) []File {
 		return out
 	}
 	seen := map[string]bool{}
+	folded := map[string]string{}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		k, v := n.Content[i], n.Content[i+1]
 		p := k.Value
@@ -465,8 +466,13 @@ func (l *loader) files(n *yaml.Node, ctx string) []File {
 		case seen[clean]:
 			l.errorf(k, ctx, "duplicate file path %q", p)
 			continue
+		case folded[strings.ToLower(clean)] != "":
+			// macOS's default file system ignores case: the two are one file.
+			l.errorf(k, ctx, "file path %q differs from %q only in case", p, folded[strings.ToLower(clean)])
+			continue
 		}
 		seen[clean] = true
+		folded[strings.ToLower(clean)] = p
 		file := File{Path: p}
 		switch {
 		case isDir:
