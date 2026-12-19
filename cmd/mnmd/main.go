@@ -114,7 +114,7 @@ func handleError(sub string, err error) {
 func runFilter() {
 	defer func() { recover() }() //nolint:errcheck
 
-	words := os.Args[2:]
+	words := splitWords(os.Args[2:])
 
 	var commands []string
 	scanner := bufio.NewScanner(os.Stdin)
@@ -146,8 +146,19 @@ func runRoot() error {
 	return nil
 }
 
+// splitWords returns a subcommand's words. `--split <text>` first stands for
+// the words of text, split on whitespace and taken literally: how monom hands
+// over a run hook's flat output, so no shell expands a * or ? in it.
+func splitWords(argv []string) []string {
+	if len(argv) >= 2 && argv[0] == "--split" {
+		return append(strings.Fields(argv[1]), argv[2:]...)
+	}
+	return argv
+}
+
 func runPack() error {
-	words := os.Args[2:]
+	split := len(os.Args) > 2 && os.Args[2] == "--split"
+	words := splitWords(os.Args[2:])
 	debuglog.Log("[mnmd pack] words=(%s)", strings.Join(words, " "))
 	absPath, used, err := pack.Pack(words)
 	if err != nil {
@@ -161,8 +172,16 @@ func runPack() error {
 	}
 	debuglog.Log("[mnmd pack] resolved: %s (%d of %d words)", absPath, used, len(words))
 	fmt.Println(absPath)
-	if used < len(words) {
-		// The rest are the command's arguments: say how many words named it.
+	switch {
+	case used == len(words):
+	case split:
+		// The caller has only the text: print the arguments, one per line.
+		// Split words hold no whitespace, so a line is exactly one word.
+		for _, w := range words[used:] {
+			fmt.Println(w)
+		}
+	default:
+		// The caller has the words: say how many named the command.
 		fmt.Println(used)
 	}
 	return nil

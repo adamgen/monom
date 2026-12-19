@@ -233,3 +233,57 @@ groups:
         expect: |
           hello from b
           hello from a
+
+  # The hook's output is taken literally in both shells: a *, ? or [...] in
+  # it is never expanded against the files in the current directory, which
+  # here are the project's own and would match.
+  - name: literal run hook output
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in run) shift
+            case "$1" in
+              star)  echo 'rel*' ;;
+              quest) echo 'rel?ase' ;;
+              class) echo '[r]elease' ;;
+              pass)  echo 'show rel* [x] --y' ;;
+              grp)   echo '  tools  ' ;;
+            esac ;;
+          esac
+      release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
+      release-notes: {executable: true, content: "#!/bin/sh\necho ran release-notes\n"}
+      show: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
+      tools/lint: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a * in run hook output is not a glob
+        input: monom star
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/rel*"
+
+      - name: a ? in run hook output is not a glob
+        input: monom quest
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/rel?ase"
+
+      - name: a bracket expression in run hook output is not a glob
+        input: monom class
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/[r]elease"
+
+      - name: arguments in run hook output reach the command literally
+        input: monom pass
+        action: enter
+        stdout: "[rel*][[x]][--y]"
+
+      - name: a group named by run hook output is listed, whatever whitespace surrounds it
+        input: monom grp
+        action: enter
+        exit: 1
+        stderr: |
+          monom: 'tools' is a command group
+          available: lint

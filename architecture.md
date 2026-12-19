@@ -159,6 +159,8 @@ $ mnmd pack category1 sub_command1 --force now
 
 A word that names nothing is never the start of the arguments: `mnmd pack category1 typo sub_command1` is `command not found: …/category1/typo`. Arguments begin only after a command.
 
+`mnmd pack --split <text>` takes its words from one text instead: a run hook's output, split on whitespace and taken literally. Its second and later lines are then the arguments themselves, one per line, since the caller does not have the words. `mnmd filter --split <text> [word...]` reads its leading words the same way, for the group listing after a hook.
+
 Pack is self-sufficient: it discovers the project root itself (same algorithm as `mnmd root` — see below), validates the file exists and is executable, and prints the absolute path. The shell `monom()` function reduces to a single `exec` call.
 
 When nothing exists at a word's path, pack resolves that word as a [stripped command name](#mnmd-discover): the one script (an executable file with a shebang) in that directory whose stem is the token (`mnmd pack scripts setup` → `…/scripts/setup.sh`). Two or more such scripts are an `ambiguous command` error naming them. An exact path always wins, so the full file name keeps working. Pack does this without reading the monom config, so it resolves stems even when `discover.strip-suffix` is off.
@@ -444,21 +446,20 @@ The hook's **exit code selects the behavior**:
 | Hook result | `monom()` does |
 | ----------- | -------------- |
 | exit 0, empty stdout | Hook absent, or present and declining. Falls back to the user's original args. These two cases are deliberately indistinguishable. |
-| exit 0, non-empty stdout | Splits the output into words and passes them to `mnmd pack` in place of the original args. |
+| exit 0, non-empty stdout | Passes the output to `mnmd pack --split` in place of the original args: pack splits it into words on whitespace and takes them literally, so a `*`, `?` or `[` in it is never a glob, in either shell. |
 | exit 3 | The group signal: the typed tokens name a category the hook owns (e.g. a command-map category with no directory on disk). Renders the same command-group listing as pack's exit 3 and returns 1. Any hook output is ignored — the signal is payload-free by contract. |
 | other non-zero exit | Hook present and failed. Forwards the hook's stderr to the user, returns the hook's exit code, and does not call `mnmd pack` or exec anything. |
 
 Exit 3 is therefore not available to run hooks as an ordinary failure code — see `internal/cli/TRADEOFFS.md`.
 
-The hook may change the *number* of args — that is its purpose. Because a hook is a separate process, it receives argv but can only emit a flat stdout stream, so `monom()` re-splits that stream before handing it to `pack`:
+The hook may change the *number* of args — that is its purpose. Because a hook is a separate process, it receives argv but can only emit a flat stdout stream, so the stream is split back into words — by `mnmd pack --split`, never by the shell:
 
 ```
 monom db migrate
   → "$@"  = ["db", "migrate"]
   → _monom_cfg run db migrate                   # IN: separate args
         ↳ prints "custom-folder db migrate\n"   # OUT: one flat stream (2 → 3 args)
-  → (monom re-splits the stream)
-  → mnmd pack custom-folder db migrate          # IN: separate args
+  → mnmd pack --split "custom-folder db migrate"  # pack splits the stream
         ↳ resolves custom-folder/db/migrate
 ```
 

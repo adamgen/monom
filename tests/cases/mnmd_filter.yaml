@@ -28,3 +28,10 @@ cases:
     input: mnmd filter </dev/null
     action: enter
     expect: ""
+
+  - name: --split takes its words from one text, split on whitespace and taken literally
+    input: printf 'a*/b\na*/c\nab/d\n' | mnmd filter --split "  a*  " ""
+    action: enter
+    expect: |
+      b
+      c

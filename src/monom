@@ -182,41 +182,52 @@ _monom_run() {
   fi
   rm -f "$hook_err"
 
-  local unpacked_args
-  if [ -n "$hook_out" ]; then
-    # shellcheck disable=SC2207
-    unpacked_args=($(printf '%s' "$hook_out"))
-  else
-    unpacked_args=("$@")
-  fi
+  # The words to resolve: the user's, or the hook's output, which pack and
+  # filter split themselves (--split) so no shell expands a * or ? in it.
+  local -a words=("$@")
+  [ -z "$hook_out" ] || words=(--split "$hook_out")
 
   local pack_out pack_err pack_status
   pack_err=$(mktemp)
-  pack_out=$(mnmd pack "${unpacked_args[@]}" 2>"$pack_err")
+  pack_out=$(mnmd pack "${words[@]}" 2>"$pack_err")
   pack_status=$?
 
   if [ "$pack_status" -eq 0 ]; then
     rm -f "$pack_err"
-    # pack prints the command's path, then, when words are left over, how many
-    # words named the command: the rest are its arguments.
+    # pack prints the command's path, then, when words are left over: for the
+    # user's words, how many named the command; for hook output, the
+    # arguments themselves, one per line.
     local cmd_path="${pack_out%%$'\n'*}"
-    local cmd_used="${#unpacked_args[@]}"
-    [ "$cmd_path" = "$pack_out" ] || cmd_used="${pack_out#*$'\n'}"
+    local -a cmd_args=()
+    if [ "$cmd_path" != "$pack_out" ]; then
+      if [ -z "$hook_out" ]; then
+        cmd_args=("${@:${pack_out#*$'\n'}+1}")
+      else
+        local _arg
+        while IFS= read -r _arg; do
+          cmd_args+=("$_arg")
+        done <<< "${pack_out#*$'\n'}"
+      fi
+    fi
     # Run via exec in a subshell so the user's interactive session is not replaced.
-    ( exec "$cmd_path" "${unpacked_args[@]:$cmd_used}" )
+    ( exec "$cmd_path" "${cmd_args[@]}" )
     return
   fi
 
   if [ "$pack_status" -eq 3 ]; then
     rm -f "$pack_err"
-    # Last typed token names the group. Iterating the array lands on the final
-    # element in both bash and zsh without relying on shell-specific indexing.
-    local group_name=""
-    local _w
-    for _w in "${unpacked_args[@]}"; do
-      group_name="$_w"
-    done
-    _monom_list_group "'$group_name' is a command group" "${unpacked_args[@]}"
+    # The last word names the group. For hook output that is the text after
+    # its last run of whitespace; pattern removal never expands a glob.
+    local group_name="" _w
+    if [ -n "$hook_out" ]; then
+      group_name="${hook_out%"${hook_out##*[![:space:]]}"}"
+      group_name="${group_name##*[[:space:]]}"
+    else
+      for _w in "$@"; do
+        group_name="$_w"
+      done
+    fi
+    _monom_list_group "'$group_name' is a command group" "${words[@]}"
     return 1
   fi
 

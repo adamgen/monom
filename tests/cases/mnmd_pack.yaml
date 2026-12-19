@@ -123,3 +123,23 @@ groups:
         action: enter
         exit: 1
         expect: "mnmd pack: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+
+  - name: --split
+    files:
+      monom: ""
+      tool: {executable: true, content: "#!/bin/sh\n"}
+      tool-x: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: --split resolves the words of one text and prints the arguments one per line
+        input: mnmd pack --split " tool  t*  --x "
+        action: enter
+        expect: |
+          {root}/tool
+          t*
+          --x
+
+      - name: --split takes a glob literally, even where it would match files
+        input: mnmd pack --split "tool*"
+        action: enter
+        exit: 1
+        expect: "mnmd pack: command not found: {root}/tool*"
