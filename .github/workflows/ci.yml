@@ -44,6 +44,77 @@ jobs:
       - name: make check
         run: make check
 
+  # The Rust port of mnmd (rust/), held to the same YAML cases through
+  # MONOM_TREE. Not run when release.yml calls this workflow: the release
+  # ships the Go build.
+  rust:
+    name: Rust port (fmt, clippy, the YAML cases in bash + zsh)
+    if: ${{ github.workflow == 'CI' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tests/harness/go.sum
+
+      - name: Install zsh
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh
+
+      - name: cargo fmt, clippy
+        working-directory: rust
+        run: |
+          cargo --version
+          cargo fmt --check
+          cargo clippy --release -- -D warnings
+
+      - name: make test-cases-rust
+        run: make test-cases-rust
+
+  # The Rust port on macOS: the YAML cases against it, then its size and
+  # per-call time next to the Go build's, in the job summary. Homebrew's
+  # bash 5 is first on PATH: the cases need it, and compare.sh times calls
+  # with $EPOCHREALTIME.
+  rust-macos:
+    name: Rust port on macOS (the YAML cases, size and speed against Go)
+    if: ${{ github.workflow == 'CI' }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tests/harness/go.sum
+
+      - name: Install bash 5
+        run: |
+          brew install bash
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+
+      - name: make test-cases-rust
+        run: |
+          bash --version | head -1
+          cargo --version
+          make test-cases-rust
+
+      - name: rust/compare.sh
+        run: |
+          {
+            echo '### Go and Rust mnmd on macOS ('"$(uname -m)"')'
+            echo '```'
+            rust/compare.sh 300
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   # install.sh on macOS: the darwin tarball, the system bash 3.2 that
   # `curl ... | bash` runs there, BSD tools, zsh as the default shell. On Linux
   # the same test (tests/harness/install_test.go) runs inside make check.

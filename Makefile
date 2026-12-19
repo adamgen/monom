@@ -1,4 +1,4 @@
-.PHONY: help build dist test test-cases fmt-check vet lint clean check site-build site-dev
+.PHONY: help build dist test test-cases test-cases-rust fmt-check vet lint clean check site-build site-dev
 
 # The case runner is a separate Go module (tests/harness). Workspaces are off
 # so a local go.work can't change how either module resolves dependencies.
@@ -26,6 +26,16 @@ test: ## Run Go unit tests (root module; the tests/harness module is separate)
 test-cases: build ## Run the e2e suite: the declarative cases (tests/cases/*.yaml) in bash and zsh
 	cd $(HARNESS) && go test -count=1 ./...
 
+# The Rust port (rust/) held to the same cases: a release-shaped tree in
+# tmp/rust-tree, passed to the runner as MONOM_TREE. Needs cargo.
+RUST_TREE = $(CURDIR)/tmp/rust-tree
+test-cases-rust: ## Run the e2e cases against the Rust port of mnmd (needs cargo)
+	cd rust && MONOM_VERSION=v0.0.0-cases cargo build --quiet --release
+	mkdir -p $(RUST_TREE)/bin
+	cp rust/target/release/mnmd $(RUST_TREE)/bin/mnmd
+	cp -R src $(RUST_TREE)/
+	cd $(HARNESS) && MONOM_TREE=$(RUST_TREE) go test -count=1 -run TestCases ./...
+
 GO_DIRS = cmd internal $(HARNESS)
 
 fmt-check: ## Fail if any Go file in either module needs gofmt
@@ -35,7 +45,7 @@ vet: ## Run go vet on both modules
 	go vet ./...
 	cd $(HARNESS) && go vet ./...
 
-SHELL_FILES = build.sh install.sh src/monom src/monom.bash $(HARNESS)/testdata/tab.bash
+SHELL_FILES = build.sh install.sh rust/compare.sh src/monom src/monom.bash $(HARNESS)/testdata/tab.bash
 
 lint: ## Run shellcheck on all shell files (zsh excluded: SC1071)
 	shellcheck $(SHELL_FILES)
