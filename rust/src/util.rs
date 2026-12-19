@@ -120,23 +120,15 @@ pub fn reason(err: &io::Error) -> &'static str {
     }
 }
 
-/// The text Go's syscall.Errno prints for the errors an open can return.
-pub fn errno_text(err: &io::Error) -> String {
-    match err.kind() {
-        io::ErrorKind::NotFound => "no such file or directory".into(),
-        io::ErrorKind::PermissionDenied => "permission denied".into(),
-        io::ErrorKind::NotADirectory => "not a directory".into(),
-        io::ErrorKind::IsADirectory => "is a directory".into(),
-        _ => {
-            let s = err.to_string();
-            let s = s.split(" (os error").next().unwrap_or(&s).to_string();
-            let mut c = s.chars();
-            match c.next() {
-                Some(f) => f.to_lowercase().collect::<String>() + c.as_str(),
-                None => s,
-            }
-        }
-    }
+/// An error message with a hint: what to check or do next, printed on its
+/// own "hint: " line after the error.
+pub fn hint(msg: impl std::fmt::Display, hint: impl std::fmt::Display) -> String {
+    format!("{msg}\nhint: {hint}")
+}
+
+/// The first line of a message: the error without its hint.
+pub fn first_line(msg: &str) -> &str {
+    msg.split('\n').next().unwrap_or(msg)
 }
 
 /// Go's bufio.ScanLines over a whole input: lines split on \n, a trailing

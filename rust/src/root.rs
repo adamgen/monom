@@ -1,7 +1,7 @@
 //! Finds the project root: $_MONOM_PROJECT_ROOT, else the nearest directory
 //! with a `monom` file, else the nearest git repository.
 
-use crate::util::{dir, eval_symlinks, join, reason};
+use crate::util::{dir, eval_symlinks, hint, join, reason};
 use std::fs;
 
 pub const CONFIG_FILE_NAME: &str = "monom";
@@ -12,10 +12,18 @@ pub fn find_project_root() -> Result<String, String> {
             return eval_symlinks(&env_root).map_err(|e| reason(&e).to_string());
         }
     }
-    let pwd = std::env::current_dir()
-        .map_err(|e| format!("cannot determine working directory: {}", reason(&e)))?;
-    let pwd = eval_symlinks(&pwd.to_string_lossy())
-        .map_err(|e| format!("cannot resolve working directory: {}", reason(&e)))?;
+    let pwd = std::env::current_dir().map_err(|e| {
+        hint(
+            format!("cannot use the current directory: {}", reason(&e)),
+            "cd into the project again",
+        )
+    })?;
+    let pwd = eval_symlinks(&pwd.to_string_lossy()).map_err(|e| {
+        hint(
+            format!("cannot use the current directory: {}", reason(&e)),
+            "cd into the project again",
+        )
+    })?;
 
     let mut git_root = None;
     let mut d = pwd.clone();
@@ -33,7 +41,10 @@ pub fn find_project_root() -> Result<String, String> {
         d = parent;
     }
     git_root.ok_or_else(|| {
-        format!("no monom project root found (no 'monom' file or git repository in {pwd} or any parent, and $_MONOM_PROJECT_ROOT is unset)")
+        hint(
+            format!("not in a project: neither {pwd} nor any directory above it has a monom file or a .git"),
+            "cd into a project, or make this directory one with: touch monom",
+        )
     })
 }
 

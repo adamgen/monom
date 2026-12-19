@@ -1,22 +1,42 @@
 //! `mnmd install`: appends one `source` line for the src/monom beside the
 //! running binary to the user's rc file.
 
-use crate::util::{dir, eval_symlinks, join, quote, reason};
+use crate::util::{dir, eval_symlinks, hint, join, quote, reason};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 pub fn run(executable: &str) -> Result<(), String> {
-    let src_monom = resolve_src_monom(executable)
-        .map_err(|e| format!("could not resolve src/monom path: {}", reason(&e)))?;
-    let rc = rc_file_for_shell(&std::env::var("SHELL").unwrap_or_default())?;
-    let installed = already_installed(&rc, &src_monom)
-        .map_err(|e| format!("could not read {rc}: {}", reason(&e)))?;
+    let src_monom = resolve_src_monom(executable).map_err(|e| {
+        hint(
+            format!(
+                "cannot find src/monom next to the mnmd binary: {}",
+                reason(&e)
+            ),
+            "run the mnmd of a monom release or checkout, which keeps bin/ and src/ together",
+        )
+    })?;
+    let by_hand = format!(
+        "add this line to your shell's rc file yourself: source {}",
+        quote(&src_monom)
+    );
+    let rc = rc_file_for_shell(&std::env::var("SHELL").unwrap_or_default())
+        .map_err(|e| hint(e, &by_hand))?;
+    let installed = already_installed(&rc, &src_monom).map_err(|e| {
+        hint(
+            format!("cannot read {rc}: {}", reason(&e)),
+            format!("check its permissions, or {by_hand}"),
+        )
+    })?;
     if installed {
         crate::say!("already installed");
         return Ok(());
     }
-    append_source_line(&rc, &src_monom)
-        .map_err(|e| format!("could not write to {rc}: {}", reason(&e)))?;
+    append_source_line(&rc, &src_monom).map_err(|e| {
+        hint(
+            format!("cannot write to {rc}: {}", reason(&e)),
+            format!("check its permissions, or {by_hand}"),
+        )
+    })?;
     crate::say!("added to {rc}");
     crate::say!("restart your shell or run: source {rc}");
     Ok(())
@@ -58,7 +78,7 @@ fn rc_file_for_shell(shell: &str) -> Result<String, String> {
     let home = std::env::var("HOME")
         .ok()
         .filter(|h| !h.is_empty())
-        .ok_or("could not determine home directory: $HOME is not set")?;
+        .ok_or("$HOME is not set, so there is no rc file to add the source line to")?;
     if shell.ends_with("/zsh") {
         Ok(join(&[&home, ".zshrc"]))
     } else if shell.ends_with("/bash") {
@@ -70,7 +90,7 @@ fn rc_file_for_shell(shell: &str) -> Result<String, String> {
         }
     } else {
         Err(format!(
-            "unsupported shell: {} (only zsh and bash are supported)",
+            "unsupported shell: $SHELL is {}, and monom supports only zsh and bash",
             quote(shell)
         ))
     }

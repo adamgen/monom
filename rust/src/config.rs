@@ -1,7 +1,7 @@
 //! The `monom` config file: absent, declarative (settings and declared
 //! commands), or a script whose `config` and `complete` hooks are run.
 
-use crate::util::{clean, path_match, quote, reason, scan_lines};
+use crate::util::{clean, hint, path_match, quote, reason, scan_lines};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
@@ -77,7 +77,12 @@ impl Settings {
                     ))
                 }
             },
-            _ => return Some(format!("unknown setting {}", quote(key))),
+            _ => {
+                return Some(format!(
+                    "unknown setting {} (the settings are {KEY_ROOT_CONTENTS}, {KEY_DISCOVER_HIDE} and {KEY_STRIP_SUFFIX})",
+                    quote(key)
+                ))
+            }
         }
         None
     }
@@ -102,13 +107,20 @@ pub fn load(path: &str) -> Result<File, String> {
     let meta = match fs::metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(f),
-        Err(e) => return Err(format!("monom config file {path}: {}", reason(&e))),
+        Err(e) => return Err(cannot_read(path, &e)),
     };
     if !meta.is_file() {
-        return Err(format!("monom config file {path} is not a regular file"));
+        let kind = if meta.is_dir() {
+            "a directory"
+        } else {
+            "not a regular file"
+        };
+        return Err(hint(
+            format!("the monom config file {path} is {kind}"),
+            "monom reads its config from a file named monom at the project root; rename what is there now",
+        ));
     }
-    let content =
-        fs::read(path).map_err(|e| format!("monom config file {path}: {}", reason(&e)))?;
+    let content = fs::read(path).map_err(|e| cannot_read(path, &e))?;
     if content.starts_with(b"#!") {
         f.kind = if meta.permissions().mode() & 0o111 != 0 {
             Kind::Script
@@ -203,18 +215,31 @@ pub fn has_shebang(p: &str) -> bool {
     f.take(2).read_exact(&mut buf).is_ok() && &buf == b"#!"
 }
 
-/// Runs `<script> <hook>` and returns its stdout, or the failure as
-/// "exit N[: stderr]" or "could not be run[: stderr]".
+fn cannot_read(path: &str, e: &std::io::Error) -> String {
+    hint(
+        format!("cannot read the monom config file {path}: {}", reason(e)),
+        "check its permissions",
+    )
+}
+
+/// Runs `<script> <hook>` and returns its stdout, or the failure: the
+/// command line quoted, how it ended, and its stderr.
 pub fn run_hook(script: &str, hook: &str) -> Result<Vec<u8>, String> {
+    let cmdline = quote(&format!("{script} {hook}"));
     let out = Command::new(script)
         .arg(hook)
         .stdin(Stdio::null())
         .output()
-        .map_err(|_| "could not be run".to_string())?;
+        .map_err(|_| {
+            format!("{cmdline} could not be started; check that its #! line names an interpreter that is installed")
+        })?;
     if out.status.success() {
         return Ok(out.stdout);
     }
-    let mut r = format!("exit {}", out.status.code().unwrap_or(-1));
+    let mut r = format!(
+        "{cmdline} exited with status {}",
+        out.status.code().unwrap_or(-1)
+    );
     let msg = String::from_utf8_lossy(&out.stderr);
     let msg = msg.trim();
     if !msg.is_empty() {

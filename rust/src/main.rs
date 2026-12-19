@@ -88,7 +88,11 @@ fn main() {
     let _ = std::io::stdout().flush();
     if let Err(Fail(code, msg)) = result {
         if let Some(msg) = msg {
-            esay!("mnmd {sub}: {msg}");
+            let prefix = match sub {
+                "pack" | "root" => "monom".to_string(),
+                _ => format!("mnmd {sub}"),
+            };
+            esay!("{prefix}: {msg}");
         }
         exit(code);
     }
@@ -152,7 +156,7 @@ fn run_root() -> Result<(), Fail> {
             Ok(())
         }
         Err(e) => {
-            debuglog::log(|| format!("[mnmd root] failed: {e}"));
+            debuglog::log(|| format!("[mnmd root] failed: {}", util::first_line(e.as_str())));
             Err(e.into())
         }
     }
@@ -186,7 +190,7 @@ fn run_pack(rest: &[String]) -> Result<(), Fail> {
             Err(Fail(EXIT_GROUP, None))
         }
         Err(pack::Error::Other(e)) => {
-            debuglog::log(|| format!("[mnmd pack] failed: {e}"));
+            debuglog::log(|| format!("[mnmd pack] failed: {}", util::first_line(e.as_str())));
             Err(e.into())
         }
     }
@@ -194,11 +198,11 @@ fn run_pack(rest: &[String]) -> Result<(), Fail> {
 
 fn run_discover() -> Result<(), Fail> {
     let project_root = root::find_project_root().inspect_err(|e| {
-        debuglog::log(|| format!("[mnmd discover] no root: {e}"));
+        debuglog::log(|| format!("[mnmd discover] no root: {}", util::first_line(e.as_str())));
     })?;
     let cfg =
         config::load(&util::join(&[&project_root, root::CONFIG_FILE_NAME])).inspect_err(|e| {
-            debuglog::log(|| format!("[mnmd discover] config: {e}"));
+            debuglog::log(|| format!("[mnmd discover] config: {}", util::first_line(e.as_str())));
         })?;
     let settings = cfg.project_settings();
     let res = discover::discover(&project_root, &cfg.declared, &settings);
@@ -219,16 +223,21 @@ fn run_check() -> Result<(), Fail> {
     let mut user_config = std::env::var("_MONOM_USER_CONFIG").unwrap_or_default();
     if user_config.is_empty() {
         if let Err(e) = root_result {
-            debuglog::log(|| format!("[mnmd check] no root: {e}"));
+            debuglog::log(|| format!("[mnmd check] no root: {}", util::first_line(e.as_str())));
             return Err(e.into());
         }
         user_config = util::join(&[&project_root, root::CONFIG_FILE_NAME]);
     }
     debuglog::log(|| format!("[mnmd check] root={project_root} config={user_config}"));
     let user_severity = std::env::var(check::USER_SEVERITY_ENV).unwrap_or_default();
-    let report = check::check(&project_root, &user_config, &user_severity).inspect_err(|e| {
-        debuglog::log(|| format!("[mnmd check] failed: {e}"));
-    })?;
+    let report = check::check(&project_root, &user_config, &user_severity)
+        .map_err(|e| match (e.as_str(), &root_result) {
+            (check::NO_ROOT, Err(root_err)) => root_err.clone(),
+            _ => e,
+        })
+        .inspect_err(|e| {
+            debuglog::log(|| format!("[mnmd check] failed: {}", util::first_line(e.as_str())));
+        })?;
     let lines: Vec<String> = report.problems.iter().map(|p| p.to_string()).collect();
     print_lines(&lines);
     let errs = report.count(config::SEVERITY_ERROR);
@@ -240,14 +249,19 @@ fn run_check() -> Result<(), Fail> {
         )
     });
     if errs > 0 {
-        return Err(format!("{errs} error(s), {warns} warning(s)").into());
+        return Err(format!(
+            "{}, {} (listed above)",
+            count(errs, "error"),
+            count(warns, "warning")
+        )
+        .into());
     }
-    let mut summary = format!("✔ {} commands OK", report.commands.len());
+    let mut summary = format!("✔ {} OK", count(report.commands.len(), "command"));
     if report.discovered {
         summary += " (default discovery)";
     }
     if warns > 0 {
-        summary += &format!(", {warns} warning(s)");
+        summary += &format!(", {}", count(warns, "warning"));
     }
     say!("{summary}");
     Ok(())
@@ -260,10 +274,15 @@ fn run_map(rest: &[String]) -> Result<(), Fail> {
             .into());
     };
     let project_root = root::find_project_root().inspect_err(|e| {
-        debuglog::log(|| format!("[mnmd map] no project root: {e}"));
+        debuglog::log(|| {
+            format!(
+                "[mnmd map] no project root: {}",
+                util::first_line(e.as_str())
+            )
+        });
     })?;
     let m = mapfile::load(&project_root).inspect_err(|e| {
-        debuglog::log(|| format!("[mnmd map] load failed: {e}"));
+        debuglog::log(|| format!("[mnmd map] load failed: {}", util::first_line(e.as_str())));
     })?;
     match action.as_str() {
         "complete" => {
@@ -317,8 +336,21 @@ fn run_args(rest: &[String]) -> Result<(), Fail> {
 }
 
 fn run_install() -> Result<(), Fail> {
-    let exe = std::env::current_exe()
-        .map_err(|_| "could not determine the binary's own path".to_string())?;
+    let exe = std::env::current_exe().map_err(|_| {
+        util::hint(
+            "cannot find the path of the running mnmd binary",
+            "run mnmd by its full path, from a monom release or checkout",
+        )
+    })?;
     install::run(&exe.to_string_lossy())?;
     Ok(())
+}
+
+/// "1 error" or "2 errors".
+fn count(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
 }

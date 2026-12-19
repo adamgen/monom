@@ -3,12 +3,11 @@
 
 use crate::config::{has_shebang, Settings};
 use crate::root::{has_config_file, CONFIG_FILE_NAME};
-use crate::util::{join, path_match, split};
+use crate::util::{join, path_match, quote, split};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-const NAME_PATTERN: &str = "^[a-z0-9][a-z0-9_-]*$";
 const NOISE_DIRS: [&str; 6] = [
     "node_modules",
     "vendor",
@@ -125,14 +124,15 @@ fn walk(dir: &str, rel: &str, hide: &[String], seen: &HashSet<String>, res: &mut
         if r.contains(' ') {
             res.skipped.push(Skipped {
                 path: r,
-                reason: "path contains a space, which cannot be typed as a command token".into(),
+                reason: "its path has a space, so it cannot be typed as a command; rename it"
+                    .into(),
             });
         } else if has_shebang(&p) || name_pattern(&name) {
             res.commands.push(Command { path: r });
         } else {
             res.skipped.push(Skipped {
                 path: r,
-                reason: format!("no shebang, and the name does not match {NAME_PATTERN}"),
+                reason: "it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file".into(),
             });
         }
     }
@@ -156,14 +156,21 @@ pub fn is_executable_file(p: &str) -> bool {
 
 fn validate_declared(project_root: &str, rel: &str) -> Option<String> {
     if rel.contains(' ') {
-        return Some(format!("declared command {rel}: path contains a space, which cannot be typed as a command token"));
+        return Some(format!("declared command {} has a space in its path, so it cannot be typed as a command; rename it", quote(rel)));
     }
     match fs::metadata(join(&[project_root, rel])) {
-        Err(_) => Some(format!("declared command {rel}: not found")),
-        Ok(m) if m.is_dir() => Some(format!("declared command {rel}: is a directory")),
-        Ok(m) if m.permissions().mode() & 0o111 == 0 => {
-            Some(format!("declared command {rel}: not executable"))
-        }
+        Err(_) => Some(format!(
+            "declared command {} does not exist (declarations are paths from the project root)",
+            quote(rel)
+        )),
+        Ok(m) if m.is_dir() => Some(format!(
+            "declared command {} is a directory; declare the commands inside it",
+            quote(rel)
+        )),
+        Ok(m) if m.permissions().mode() & 0o111 == 0 => Some(format!(
+            "declared command {} is not executable (chmod +x {rel})",
+            quote(rel)
+        )),
         Ok(_) => None,
     }
 }

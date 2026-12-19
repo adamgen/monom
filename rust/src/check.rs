@@ -5,7 +5,7 @@ use crate::config::{self, Kind, Settings, SEVERITY_ERROR, SEVERITY_WARNING};
 use crate::discover::{discover, stem_matches};
 use crate::filter::has_space_in_segment;
 use crate::mapfile::{self, Node, FILE_NAME};
-use crate::util::{errno_text, join, quote, reason, scan_lines, split};
+use crate::util::{hint, join, quote, reason, scan_lines, split};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -15,6 +15,8 @@ const CONFIG: &str = "config";
 const ROOT_CONTENTS: &str = "root-contents";
 const COMMAND_NAMES: &str = "command-names";
 const COMMAND_MAP: &str = "command-map";
+/// Returned when default discovery has no project root to walk.
+pub const NO_ROOT: &str = "no project root to discover commands in";
 pub const USER_SEVERITY_ENV: &str = "MONOM_CHECK_ROOT_CONTENTS";
 
 pub struct Problem {
@@ -97,7 +99,15 @@ pub fn check(root: &str, user_config: &str, user_severity: &str) -> Result<Repor
                 }
             }
             complete_out = config::run_hook(user_config, "complete")
-                .map_err(|e| format!("{user_config} complete hook failed: {e}"))?;
+                .map_err(|e| {
+                    hint(
+                        format!("the complete hook failed: {e}"),
+                        format!(
+                            "run {} to see the error; it must exit 0 and print one command path per line",
+                            quote(&format!("{user_config} complete"))
+                        ),
+                    )
+                })?;
         }
         Kind::InertScript => root_contents.push(format!(
             "{user_config} has a shebang but is not executable, so its hooks never run (chmod +x {user_config})"
@@ -111,7 +121,7 @@ pub fn check(root: &str, user_config: &str, user_severity: &str) -> Result<Repor
         .collect();
     if rep.commands.is_empty() {
         if root.is_empty() {
-            return Err("default discovery needs a project root, and none was found".into());
+            return Err(NO_ROOT.into());
         }
         let res = discover(root, &cfg.declared, &settings);
         rep.commands = res.paths();
@@ -124,13 +134,13 @@ pub fn check(root: &str, user_config: &str, user_severity: &str) -> Result<Repor
         }
         for s in res.skipped {
             root_contents.push(format!(
-                "executable not registered: {} ({}); add a shebang, rename it, or declare it in the monom config file",
+                "executable not registered: {}: {}",
                 s.path, s.reason
             ));
         }
         for d in res.unreadable {
             root_contents.push(format!(
-                "directory could not be read, so its commands are not registered: {d}"
+                "directory could not be read, so its commands are not registered: {d} (check its permissions)"
             ));
         }
     }
@@ -139,7 +149,10 @@ pub fn check(root: &str, user_config: &str, user_severity: &str) -> Result<Repor
         if has_space_in_segment(&c) {
             rep.error(
                 PATH_SPACES,
-                format!("path has space in segment: {}", quote(&c)),
+                format!(
+                    "{} has a space in its path, so it cannot be typed as a command; rename it",
+                    quote(&c)
+                ),
             );
         }
     }
@@ -170,12 +183,7 @@ fn check_map(root_dir: &str) -> Vec<String> {
     let f = match fs::File::open(&path) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return vec![],
-        Err(e) => {
-            return vec![format!(
-                "{FILE_NAME}: cannot open: open {path}: {}",
-                errno_text(&e)
-            )]
-        }
+        Err(e) => return vec![format!("{FILE_NAME} cannot be read: {}", reason(&e))],
     };
     let m = match mapfile::parse(f) {
         Ok(m) => m,
@@ -233,7 +241,7 @@ fn check_target(root_dir: &str, cmd_path: &str, target: &str) -> Option<String> 
             "{FILE_NAME}: target of {q} is a directory: {target}"
         )),
         Ok(m) if m.permissions().mode() & 0o111 == 0 => Some(format!(
-            "{FILE_NAME}: target of {q} is not executable: {target}"
+            "{FILE_NAME}: target of {q} is not executable: {target} (chmod +x {target})"
         )),
         Ok(_) => None,
     }

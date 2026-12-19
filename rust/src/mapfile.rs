@@ -1,7 +1,7 @@
 //! monom-map.json: a JSON tree of categories and commands, each command a
 //! run target relative to the project root.
 
-use crate::util::{clean, join, quote, reason};
+use crate::util::{clean, hint, join, quote, reason};
 use std::collections::BTreeMap;
 
 pub const FILE_NAME: &str = "monom-map.json";
@@ -16,20 +16,33 @@ pub fn load(root_dir: &str) -> Result<Node, String> {
     let path = join(&[root_dir, FILE_NAME]);
     let f = std::fs::File::open(&path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            format!("no {FILE_NAME} found at project root {root_dir}")
+            hint(
+                format!("there is no {FILE_NAME} in the project root {root_dir}"),
+                "create it, or stop calling mnmd map from the monom config file",
+            )
         } else {
-            format!("{path}: {}", reason(&e))
+            hint(
+                format!("cannot read {path}: {}", reason(&e)),
+                "check its permissions",
+            )
         }
     })?;
-    parse(f)
+    parse(f).map_err(|e| format!("{path}: {e}"))
 }
 
 pub fn parse(mut r: impl std::io::Read) -> Result<Node, String> {
     let mut buf = Vec::new();
     if let Err(e) = r.read_to_end(&mut buf) {
-        return Err(format!("{FILE_NAME}: {}", reason(&e)));
+        return Err(format!("cannot be read: {}", reason(&e)));
     }
-    let mut dec = Decoder::new(&buf);
+    match parse_tokens(&buf) {
+        Err(e) if e == INVALID_JSON => Err(syntax_at(&buf)),
+        r => r,
+    }
+}
+
+fn parse_tokens(buf: &[u8]) -> Result<Node, String> {
+    let mut dec = Decoder::new(buf);
     match dec.token() {
         Ok(Tok::Delim(b'{')) => {}
         Ok(_) => return Err("top level must be a JSON object".into()),
@@ -57,7 +70,7 @@ fn parse_object(dec: &mut Decoder, path: &str) -> Result<Node, String> {
     while dec.more() {
         let key = match dec.token() {
             Ok(Tok::Str(k)) => k,
-            Ok(_) => return Err("invalid JSON".into()),
+            Ok(_) => return Err(INVALID_JSON.into()),
             Err(e) => return Err(invalid_json(e)),
         };
         if !seen.insert(key.clone()) {
@@ -80,7 +93,7 @@ fn parse_object(dec: &mut Decoder, path: &str) -> Result<Node, String> {
             run_target = target;
         } else if RESERVED.contains(&key.as_str()) {
             return Err(format!(
-                "key {} at {at} is reserved for future per-command hooks",
+                "key {} at {at} is reserved for future per-command hooks; rename it",
                 quote(&key)
             ));
         } else {
@@ -214,11 +227,186 @@ enum JsonError {
     Syntax,
 }
 
+const INVALID_JSON: &str = "invalid JSON";
+
+/// A JSON error found while walking the tokens; parse replaces a syntax
+/// error with one that says where.
 fn invalid_json(e: JsonError) -> String {
     match e {
-        JsonError::Eof => "invalid JSON: unexpected end of file".into(),
-        JsonError::Syntax => "invalid JSON".into(),
+        JsonError::Eof => r#"invalid JSON: the file ends early (a } or " is missing)"#.into(),
+        JsonError::Syntax => INVALID_JSON.into(),
     }
+}
+
+/// The first JSON syntax error in data, by line and column: the walk reads
+/// left to right and stops at it, so it is the one the walk hit.
+fn syntax_at(data: &[u8]) -> String {
+    let off = match first_bad(data) {
+        Err(off) if off >= 1 => off,
+        _ => return INVALID_JSON.into(),
+    };
+    let at = &data[..off - 1];
+    let line = at.iter().filter(|&&c| c == b'\n').count() + 1;
+    let col = match at.iter().rposition(|&c| c == b'\n') {
+        Some(p) => at.len() - p,
+        None => at.len() + 1,
+    };
+    format!("invalid JSON at line {line}, column {col}")
+}
+
+/// Validates a whole JSON document. Err is the offset Go's json.SyntaxError
+/// gives: the bytes up to and including the first bad one, or the length
+/// when the data ends early.
+fn first_bad(b: &[u8]) -> Result<(), usize> {
+    let mut i = 0;
+    json_value(b, &mut i)?;
+    ws(b, &mut i);
+    if i < b.len() {
+        return Err(i + 1);
+    }
+    Ok(())
+}
+
+fn ws(b: &[u8], i: &mut usize) {
+    while *i < b.len() && matches!(b[*i], b' ' | b'\t' | b'\r' | b'\n') {
+        *i += 1;
+    }
+}
+
+/// The byte at i, or Err(len) at the end of the data.
+fn at(b: &[u8], i: usize) -> Result<u8, usize> {
+    b.get(i).copied().ok_or(b.len())
+}
+
+fn json_value(b: &[u8], i: &mut usize) -> Result<(), usize> {
+    ws(b, i);
+    match at(b, *i)? {
+        b'{' => {
+            *i += 1;
+            ws(b, i);
+            if at(b, *i)? == b'}' {
+                *i += 1;
+                return Ok(());
+            }
+            loop {
+                ws(b, i);
+                if at(b, *i)? != b'"' {
+                    return Err(*i + 1);
+                }
+                json_string(b, i)?;
+                ws(b, i);
+                if at(b, *i)? != b':' {
+                    return Err(*i + 1);
+                }
+                *i += 1;
+                json_value(b, i)?;
+                ws(b, i);
+                match at(b, *i)? {
+                    b',' => *i += 1,
+                    b'}' => {
+                        *i += 1;
+                        return Ok(());
+                    }
+                    _ => return Err(*i + 1),
+                }
+            }
+        }
+        b'[' => {
+            *i += 1;
+            ws(b, i);
+            if at(b, *i)? == b']' {
+                *i += 1;
+                return Ok(());
+            }
+            loop {
+                json_value(b, i)?;
+                ws(b, i);
+                match at(b, *i)? {
+                    b',' => *i += 1,
+                    b']' => {
+                        *i += 1;
+                        return Ok(());
+                    }
+                    _ => return Err(*i + 1),
+                }
+            }
+        }
+        b'"' => json_string(b, i),
+        b'-' | b'0'..=b'9' => json_number(b, i),
+        b't' => json_literal(b, i, b"true"),
+        b'f' => json_literal(b, i, b"false"),
+        b'n' => json_literal(b, i, b"null"),
+        _ => Err(*i + 1),
+    }
+}
+
+fn json_string(b: &[u8], i: &mut usize) -> Result<(), usize> {
+    *i += 1;
+    loop {
+        let c = at(b, *i)?;
+        *i += 1;
+        match c {
+            b'"' => return Ok(()),
+            b'\\' => match at(b, *i)? {
+                b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => *i += 1,
+                b'u' => {
+                    *i += 1;
+                    for _ in 0..4 {
+                        if !at(b, *i)?.is_ascii_hexdigit() {
+                            return Err(*i + 1);
+                        }
+                        *i += 1;
+                    }
+                }
+                _ => return Err(*i + 1),
+            },
+            c if c < 0x20 => return Err(*i),
+            _ => {}
+        }
+    }
+}
+
+fn json_digits(b: &[u8], i: &mut usize) -> Result<(), usize> {
+    if !at(b, *i)?.is_ascii_digit() {
+        return Err(*i + 1);
+    }
+    while b.get(*i).is_some_and(|c| c.is_ascii_digit()) {
+        *i += 1;
+    }
+    Ok(())
+}
+
+fn json_number(b: &[u8], i: &mut usize) -> Result<(), usize> {
+    if b[*i] == b'-' {
+        *i += 1;
+    }
+    if at(b, *i)? == b'0' {
+        *i += 1;
+    } else {
+        json_digits(b, i)?;
+    }
+    if b.get(*i) == Some(&b'.') {
+        *i += 1;
+        json_digits(b, i)?;
+    }
+    if matches!(b.get(*i), Some(b'e' | b'E')) {
+        *i += 1;
+        if matches!(b.get(*i), Some(b'+' | b'-')) {
+            *i += 1;
+        }
+        json_digits(b, i)?;
+    }
+    Ok(())
+}
+
+fn json_literal(b: &[u8], i: &mut usize, word: &[u8]) -> Result<(), usize> {
+    for &w in word {
+        if at(b, *i)? != w {
+            return Err(*i + 1);
+        }
+        *i += 1;
+    }
+    Ok(())
 }
 
 enum Tok {

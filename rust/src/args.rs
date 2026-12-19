@@ -25,7 +25,7 @@ pub fn parse_spec(argv: &[String]) -> Result<(Spec, &[String]), String> {
             "--boolean" => spec.boolean = true,
             "--short" => {
                 if i + 1 >= argv.len() || argv[i + 1].chars().count() != 1 {
-                    return Err("--short takes one character".into());
+                    return Err("--short takes one character, as in: --short e".into());
                 }
                 i += 1;
                 spec.short = argv[i].clone();
@@ -76,7 +76,7 @@ pub fn lookup(spec: &Spec, args: &[String]) -> Result<(String, bool), String> {
             (value, found) = (v.into(), true);
         } else if a == long || (!short.is_empty() && a == short) {
             if i + 1 >= args.len() {
-                return Err(format!("{a} needs a value"));
+                return Err(format!("{a} needs a value: {a} <value>"));
             }
             i += 1;
             (value, found) = (args[i].clone(), true);
