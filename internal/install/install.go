@@ -45,14 +45,39 @@ func Run(executable string) error {
 }
 
 // resolveSrcMonom returns the absolute path to src/monom relative to the
-// real location of the running binary (symlinks resolved).
+// real location of the running binary (symlinks resolved), moved from a
+// Homebrew keg to the keg's stable opt path when there is one.
 func resolveSrcMonom(executable string) (string, error) {
 	real, err := filepath.EvalSymlinks(executable)
 	if err != nil {
 		return "", err
 	}
-	binDir := filepath.Dir(real)
-	return filepath.Join(binDir, "..", "src", "monom"), nil
+	root := filepath.Dir(filepath.Dir(real))
+	return filepath.Join(homebrewOptPath(root), "src", "monom"), nil
+}
+
+// homebrewOptPath maps a path inside a Homebrew keg,
+// <prefix>/Cellar/<formula>/<version>/<rest>, to <prefix>/opt/<formula>/<rest>.
+// The keg directory is deleted by `brew cleanup` after an upgrade, while the
+// opt symlink always points at the current keg. The path is returned
+// unchanged unless <prefix>/opt/<formula> exists and resolves to that keg.
+func homebrewOptPath(path string) string {
+	parts := strings.Split(filepath.Clean(path), string(filepath.Separator))
+	for i := len(parts) - 3; i >= 2; i-- {
+		if parts[i] != "Cellar" {
+			continue
+		}
+		prefix := strings.Join(parts[:i], string(filepath.Separator))
+		formula := parts[i+1]
+		keg := filepath.Join(prefix, "Cellar", formula, parts[i+2])
+		opt := filepath.Join(prefix, "opt", formula)
+		target, err := filepath.EvalSymlinks(opt)
+		if err != nil || target != keg {
+			return path
+		}
+		return filepath.Join(append([]string{opt}, parts[i+3:]...)...)
+	}
+	return path
 }
 
 // rcFileForShell returns the rc/profile file path for the given $SHELL value.

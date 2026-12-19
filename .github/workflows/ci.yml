@@ -134,6 +134,42 @@ jobs:
         working-directory: tests/harness
         run: go test -count=1 -run TestInstallScript -v ./...
 
+  # The formula `./build.sh formula` writes, installed by real Homebrew from a
+  # local tap, with the tarballs served from disk. `brew test` runs the
+  # formula's own test, which checks `mnmd install` writes the opt path.
+  homebrew-macos:
+    name: Homebrew formula on macOS (local tap, release tarballs)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the tarballs and the formula
+        run: |
+          rel="$RUNNER_TEMP/release"
+          VERSION=v0.0.0 ./build.sh dist "$rel"
+          DOWNLOAD_BASE="file://$rel" ./build.sh formula v0.0.0 "$rel" > "$RUNNER_TEMP/monom.rb"
+          cat "$RUNNER_TEMP/monom.rb"
+
+      - name: brew install, test, audit, style
+        run: |
+          brew tap-new --no-git local/monom
+          cp "$RUNNER_TEMP/monom.rb" "$(brew --repository local/monom)/Formula/monom.rb"
+          brew install local/monom/monom
+          test "$(mnmd version)" = v0.0.0
+          brew test local/monom/monom
+          brew audit --formula local/monom/monom
+          brew style local/monom/monom
+
   site:
     name: Site (typecheck, build, prerender, wrangler dry run)
     runs-on: ubuntu-latest
