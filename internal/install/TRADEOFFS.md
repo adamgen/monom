@@ -24,11 +24,35 @@ Stderr is what makes the unconditional version tolerable: `mnmd pack a b` still 
 
 **Rejected:** baking the install prefix in at build time with `-ldflags`, or searching `$PATH` for a sibling `src/`.
 
-**Why.** The symlink resolution is the whole point. A user who installs via Homebrew, or via `ln -s ~/dev/monom/bin/mnmd ~/bin/mnmd`, gets an `os.Executable()` that points at the symlink; joining `../src/monom` to *that* yields a path in `~/` that does not exist. Resolving to the real binary first makes the layout assumption — binary at `<root>/bin/mnmd`, sources at `<root>/src/` — hold under every installation method that preserves the tree.
+**Why.** The symlink resolution is the whole point. A user who installs via `install.sh` (which links `~/.local/bin/mnmd`), or via `ln -s ~/dev/monom/bin/mnmd ~/bin/mnmd`, gets an `os.Executable()` that points at the symlink; joining `../src/monom` to *that* yields a path in `~/` that does not exist. Resolving to the real binary first makes the layout assumption — binary at `<root>/bin/mnmd`, sources at `<root>/src/` — hold under every installation method that preserves the tree.
 
 A build-time constant would be more robust still, but it requires the build to know its final install location, which is false for `make build` followed by `mnmd install` — the primary path today.
 
 **What it costs.** The `<root>/bin` + `<root>/src` layout is now load-bearing and cannot change without changing this function. Relocating either directory breaks install silently for anyone using a symlink.
+
+---
+
+## A Homebrew keg path is mapped to its opt path at run time
+
+**Chosen:** after resolving symlinks, a path of the form `<prefix>/Cellar/<formula>/<version>/<rest>` becomes `<prefix>/opt/<formula>/<rest>`, but only when `<prefix>/opt/<formula>` exists and resolves to that same keg. So `mnmd install` from Homebrew writes `source "/opt/homebrew/opt/monom/libexec/src/monom"`.
+
+**Rejected:** (a) stamping the opt path into the binary at build time (`-ldflags -X`), passed by the formula; (b) leaving `mnmd install` alone and telling Homebrew users to copy a `source` line from the formula's caveats instead.
+
+**Why.** Homebrew links `bin/mnmd` straight into the versioned keg, so plain symlink resolution yields `Cellar/monom/0.1.0/...`. `brew upgrade` followed by `brew cleanup` deletes that directory, and every new shell then fails to source the rc line. (a) needs a Homebrew-specific build, but the formula installs the same release tarballs `install.sh` does (see the next entry). (b) leaves a trap in place: the stderr nudge tells every user to run `mnmd install`, and a Homebrew user who follows it gets the broken line. The opt check keeps the mapping from ever producing a path that doesn't exist: an unlinked or old keg keeps its own path.
+
+**What it costs.** `install` knows Homebrew's directory layout (`Cellar`, `opt`). If Homebrew changes it, the mapping silently stops applying and installs fall back to the keg path, which breaks after the next upgrade and cleanup.
+
+---
+
+## The Homebrew formula installs the release tarballs; it doesn't build from source
+
+**Chosen:** `./build.sh formula` writes a formula whose `url` is the `monom-<os>-<arch>.tar.gz` release asset for the user's platform, checked against the sha256 from `checksums.txt`. It installs the tarball's `bin/` + `src/` into `libexec` and links `bin/mnmd`. The release workflow pushes it to the `adamgen/homebrew-monom` repository.
+
+**Rejected:** a source formula (`depends_on "go" => :build`, then `./build.sh`), with or without bottles built in CI.
+
+**Why.** A tap without bottles builds on every user's machine, so the first `brew install` pulls in a Go toolchain of several hundred MB to compile a dependency-free binary that the release already ships. Bottles fix that, but they need a second CI pipeline (`brew test-bot`, bottle uploads, a `pr-pull` step). The tarballs are already built, checksummed, and tested by the release workflow, and they are the same files `install.sh` installs, so both install routes run identical binaries.
+
+**What it costs.** homebrew-core only accepts formulae that build from source, so moving there means writing a source formula. Platforms without a tarball (anything but linux and darwin × amd64 and arm64) can't `brew install` monom.
 
 ---
 

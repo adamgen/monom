@@ -109,3 +109,36 @@ cases:
     input: ln -s "{tree}/bin/mnmd" mnmd-link && ./mnmd-link install >/dev/null && cat .zshrc
     action: enter
     expect: source "{tree}/src/monom"
+
+  # A fake Homebrew prefix in the case's directory, laid out the way
+  # `brew install` leaves it: the keg in Cellar/monom/<version>, bin/mnmd
+  # linked into the keg, and opt/monom linked to the current keg.
+  - name: "Homebrew: the rc line points at the opt path, which survives brew upgrade"
+    env: {SHELL: /bin/zsh}
+    input: >-
+      mkdir -p Cellar/monom/0.1.0/libexec/bin bin opt &&
+      cp "{tree}/bin/mnmd" Cellar/monom/0.1.0/libexec/bin/ &&
+      ln -s ../Cellar/monom/0.1.0/libexec/bin/mnmd bin/mnmd &&
+      ln -s ../Cellar/monom/0.1.0 opt/monom &&
+      bin/mnmd install >/dev/null && cat .zshrc
+    action: enter
+    expect: source "{root}/opt/monom/libexec/src/monom"
+
+  - name: "Homebrew: a keg with no opt link keeps its own path"
+    env: {SHELL: /bin/zsh}
+    input: >-
+      mkdir -p Cellar/monom/0.1.0/libexec/bin &&
+      cp "{tree}/bin/mnmd" Cellar/monom/0.1.0/libexec/bin/ &&
+      Cellar/monom/0.1.0/libexec/bin/mnmd install >/dev/null && cat .zshrc
+    action: enter
+    expect: source "{root}/Cellar/monom/0.1.0/libexec/src/monom"
+
+  - name: "Homebrew: an old keg while opt points at a newer one keeps its own path"
+    env: {SHELL: /bin/zsh}
+    input: >-
+      mkdir -p Cellar/monom/0.1.0/libexec/bin Cellar/monom/0.2.0 opt &&
+      cp "{tree}/bin/mnmd" Cellar/monom/0.1.0/libexec/bin/ &&
+      ln -s ../Cellar/monom/0.2.0 opt/monom &&
+      Cellar/monom/0.1.0/libexec/bin/mnmd install >/dev/null && cat .zshrc
+    action: enter
+    expect: source "{root}/Cellar/monom/0.1.0/libexec/src/monom"
