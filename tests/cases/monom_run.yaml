@@ -49,13 +49,17 @@ cases:
     input: monom nope
     action: enter
     exit: 1
-    expect: "mnmd pack: command not found: {root}/nope"
+    expect: |
+      monom: "nope" is not a command: there is no {root}/nope
+      hint: run "monom" or press Tab to see the commands
 
   - name: an unknown command never falls back to a group listing
     input: monom infra nope
     action: enter
     exit: 1
-    expect: "mnmd pack: command not found: {root}/infra/nope"
+    expect: |
+      monom: "infra nope" is not a command: there is no {root}/infra/nope
+      hint: run "monom infra" or press Tab to see the commands in infra
 
 groups:
   - name: outside any project
@@ -65,7 +69,9 @@ groups:
         input: monom release
         action: enter
         exit: 1
-        expect: "monom: no project root found"
+        expect: |
+          monom: not in a project: neither {root} nor any directory above it has a monom file or a .git
+          hint: cd into a project, or make this directory one with: touch monom
 
       - name: outside a project tab offers nothing, silently
         input: "monom "
@@ -88,10 +94,10 @@ groups:
         action: enter
         exit: 1
         expect: |
-          monom: run hook failed (exit 1)
+          monom: the run hook failed: "{root}/monom run" exited with status 1
           run hook: boom
 
-      # virt/ has no directory, so pack alone would say "command not found":
+      # virt/ has no directory, so pack alone would say it "is not a command":
       # the listing can only come from the hook's exit 3.
       - name: run hook exit 3 is the group signal and lists children like pack's
         input: monom virt
@@ -190,7 +196,7 @@ groups:
         action: enter
         exit: 7
         stderr: |
-          monom: run hook failed (exit 7)
+          monom: the run hook failed: "{root}/monom run" exited with status 7
           nope
 
       - name: run hook output is ignored on the group signal
@@ -261,19 +267,25 @@ groups:
         input: monom star
         action: enter
         exit: 1
-        stderr: "mnmd pack: command not found: {root}/rel*"
+        stderr: |
+          monom: "rel*" is not a command: there is no {root}/rel*
+          hint: run "monom" or press Tab to see the commands
 
       - name: a ? in run hook output is not a glob
         input: monom quest
         action: enter
         exit: 1
-        stderr: "mnmd pack: command not found: {root}/rel?ase"
+        stderr: |
+          monom: "rel?ase" is not a command: there is no {root}/rel?ase
+          hint: run "monom" or press Tab to see the commands
 
       - name: a bracket expression in run hook output is not a glob
         input: monom class
         action: enter
         exit: 1
-        stderr: "mnmd pack: command not found: {root}/[r]elease"
+        stderr: |
+          monom: "[r]elease" is not a command: there is no {root}/[r]elease
+          hint: run "monom" or press Tab to see the commands
 
       - name: arguments in run hook output reach the command literally
         input: monom pass

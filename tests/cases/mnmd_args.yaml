@@ -47,7 +47,7 @@ cases:
     input: mnmd args env -- --env
     action: enter
     exit: 1
-    stderr: "mnmd args: --env needs a value"
+    stderr: 'mnmd args: --env needs a value: --env <value>'
 
   - name: a boolean flag given is true
     input: mnmd args --boolean force -- x --force
@@ -85,4 +85,4 @@ cases:
     input: mnmd args --short ee env --
     action: enter
     exit: 1
-    stderr: "mnmd args: --short takes one character"
+    stderr: 'mnmd args: --short takes one character, as in: --short e'

@@ -39,13 +39,13 @@ func FindProjectRoot() (string, error) {
 
 	pwd, err := os.Getwd()
 	if err != nil {
-		return "", fmt.Errorf("cannot determine working directory: %s", cli.Reason(err))
+		return "", cli.Hint(fmt.Errorf("cannot use the current directory: %s", cli.Reason(err)), "cd into the project again")
 	}
 
 	// Resolve symlinks in pwd so the walk and returned path are consistent.
 	pwd, err = filepath.EvalSymlinks(pwd)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve working directory: %s", cli.Reason(err))
+		return "", cli.Hint(fmt.Errorf("cannot use the current directory: %s", cli.Reason(err)), "cd into the project again")
 	}
 
 	gitRoot := ""
@@ -68,7 +68,9 @@ func FindProjectRoot() (string, error) {
 		return gitRoot, nil
 	}
 
-	return "", fmt.Errorf("no monom project root found (no 'monom' file or git repository in %s or any parent, and $_MONOM_PROJECT_ROOT is unset)", pwd)
+	return "", cli.Hint(
+		fmt.Errorf("not in a project: neither %s nor any directory above it has a monom file or a .git", pwd),
+		"cd into a project, or make this directory one with: touch monom")
 }
 
 // HasConfigFile reports whether dir contains a regular file named "monom".

@@ -31,8 +31,8 @@ $ echo $?
 
 const CHECK_ERROR = `$ echo 'check.root-contents = error' > monom
 $ mnmd check
-error: [root-contents] executable not registered: tools/Format.sh (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
-mnmd check: 1 error(s), 0 warning(s)
+error: [root-contents] executable not registered: tools/Format.sh: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file
+mnmd check: 1 error, 0 warnings (listed above)
 $ echo $?
 1`;
 

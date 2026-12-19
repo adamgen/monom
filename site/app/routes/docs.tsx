@@ -504,7 +504,7 @@ esac`}</Code>
             a new shell. Set <code>MONOM_ACTIVE=1</code> to silence it in scripts.
           </dd>
           <dt>
-            <code>monom: no project root found</code>
+            <code>monom: not in a project: …</code>
           </dt>
           <dd>
             No <code>monom</code> file here or in any parent, no git repository, and no pinned{" "}

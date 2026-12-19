@@ -16,17 +16,19 @@ import (
 func Run(executable string) error {
 	srcMonom, err := resolveSrcMonom(executable)
 	if err != nil {
-		return fmt.Errorf("could not resolve src/monom path: %s", cli.Reason(err))
+		return cli.Hint(fmt.Errorf("cannot find src/monom next to the mnmd binary: %s", cli.Reason(err)),
+			"run the mnmd of a monom release or checkout, which keeps bin/ and src/ together")
 	}
+	byHand := fmt.Sprintf("add this line to your shell's rc file yourself: source %q", srcMonom)
 
 	rcFile, err := rcFileForShell(os.Getenv("SHELL"))
 	if err != nil {
-		return err
+		return cli.Hint(err, byHand)
 	}
 
 	installed, err := alreadyInstalled(rcFile, srcMonom)
 	if err != nil {
-		return fmt.Errorf("could not read %s: %s", rcFile, cli.Reason(err))
+		return cli.Hint(fmt.Errorf("cannot read %s: %s", rcFile, cli.Reason(err)), "check its permissions, or "+byHand)
 	}
 	if installed {
 		fmt.Println("already installed")
@@ -34,7 +36,7 @@ func Run(executable string) error {
 	}
 
 	if err := appendSourceLine(rcFile, srcMonom); err != nil {
-		return fmt.Errorf("could not write to %s: %s", rcFile, cli.Reason(err))
+		return cli.Hint(fmt.Errorf("cannot write to %s: %s", rcFile, cli.Reason(err)), "check its permissions, or "+byHand)
 	}
 
 	fmt.Printf("added to %s\n", rcFile)
@@ -57,7 +59,7 @@ func resolveSrcMonom(executable string) (string, error) {
 func rcFileForShell(shell string) (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", errors.New("could not determine home directory: $HOME is not set")
+		return "", errors.New("$HOME is not set, so there is no rc file to add the source line to")
 	}
 
 	switch {
@@ -72,7 +74,7 @@ func rcFileForShell(shell string) (string, error) {
 		}
 		return filepath.Join(home, ".bashrc"), nil
 	default:
-		return "", fmt.Errorf("unsupported shell: %q (only zsh and bash are supported)", shell)
+		return "", fmt.Errorf("unsupported shell: $SHELL is %q, and monom supports only zsh and bash", shell)
 	}
 }
 

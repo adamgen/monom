@@ -3,6 +3,8 @@
 // integer literals appear elsewhere.
 package cli
 
+import "errors"
+
 // ExitCodes is the single source of truth for all exit codes used by mnmd.
 //
 //   - Success (0): leaf resolved / normal output.
@@ -39,8 +41,33 @@ type wrappedError struct {
 
 func (w *wrappedError) Error() string { return w.err.Error() }
 func (w *wrappedError) ExitCode() int { return w.code }
+func (w *wrappedError) Unwrap() error { return w.err }
 
 // WrapError wraps err as a CodedError with ExitCodes.Error (1).
 func WrapError(err error) CodedError {
 	return &wrappedError{code: ExitCodes.Error, err: err}
+}
+
+// hinted is an error with what the user can do about it.
+type hinted struct {
+	err  error
+	hint string
+}
+
+func (h *hinted) Error() string { return h.err.Error() }
+func (h *hinted) Unwrap() error { return h.err }
+
+// Hint returns err with a hint: what to check or do next, printed on its own
+// "hint: " line after the error.
+func Hint(err error, hint string) error {
+	return &hinted{err: err, hint: hint}
+}
+
+// HintOf returns the hint err carries, or "".
+func HintOf(err error) string {
+	var h *hinted
+	if errors.As(err, &h) {
+		return h.hint
+	}
+	return ""
 }

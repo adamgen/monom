@@ -224,7 +224,9 @@ groups:
         input: monom build
         action: enter
         exit: 1
-        expect: "mnmd pack: ambiguous command build: matches build.py, build.sh"
+        expect: |
+          monom: "build" names more than one script: build.py, build.sh
+          hint: type the full name, as in: monom build.py; or rename the scripts so each has its own name
 
       - name: each script that shares a stem runs by its full name
         input: monom build.py && monom build.sh

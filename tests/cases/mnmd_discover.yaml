@@ -193,11 +193,11 @@ groups:
         input: mnmd check
         action: enter
         stdout: |
-          warning: [root-contents] executable not registered: -tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
-          warning: [root-contents] executable not registered: Tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
-          warning: [root-contents] executable not registered: lib.so.1 (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
-          warning: [root-contents] executable not registered: tool.exe (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
-          ✔ 4 commands OK (default discovery), 4 warning(s)
+          warning: [root-contents] executable not registered: -tool: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: Tool: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: lib.so.1: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: tool.exe: it has no #! line, and its name is not a-z, 0-9, - and _ starting with a-z or 0-9; add a #! line, rename it, or declare it in the monom config file
+          ✔ 4 commands OK (default discovery), 4 warnings
 
   - name: suffix stems
     files:
@@ -241,7 +241,7 @@ groups:
       - name: hidden, private and dependency entries and non-executables are not reported
         input: mnmd check
         action: enter
-        stdout: ✔ 1 commands OK (default discovery)
+        stdout: '✔ 1 command OK (default discovery)'
 
   - name: symlinks
     files:
