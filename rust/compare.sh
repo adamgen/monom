@@ -7,6 +7,10 @@
 #
 # The behavior comparison is the e2e suite: MONOM_TREE=<tree> make test-cases.
 set -euo pipefail
+if [ -z "${EPOCHREALTIME:-}" ]; then
+  echo "compare.sh: needs bash 5 or later for \$EPOCHREALTIME (on macOS: brew install bash)" >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 runs="${1:-500}"
 out="tmp/compare"
