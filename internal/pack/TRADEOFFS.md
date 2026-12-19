@@ -41,3 +41,15 @@ An author who wants `monom infra` to *do* something says so explicitly in their 
 **Why.** In a hook-script project the setting comes from the `config` hook, so honoring it would cost a subprocess on every execution. That is the roundtrip `internal/discover/TRADEOFFS.md` already refuses to pay for the gate (*`pack` does not enforce the gate*). The setting decides what the CLI offers; pack resolves what can be resolved without ambiguity. The stem fallback only runs when the exact path does not exist, so it never changes what an existing path runs.
 
 **What it costs.** With stripping off, `monom deploy` still runs `deploy.sh`, even though completion offers only `deploy.sh`. It can only be reached by typing it on purpose. And a command that does not exist costs one directory read before the "command not found" error.
+
+---
+
+## Arguments start after the first file, with no separator
+
+**Chosen:** pack walks the words from the root, descending while a word names a directory; the first word naming a file (or a script's stem) is the command, and every word after it is an argument. `monom deploy --force` runs `deploy --force`.
+
+**Rejected:** a separator the user types, `monom deploy -- --force`, with every word before it a path segment.
+
+**Why.** Every CLI the user already knows takes arguments right after the command name. A required `--` would be monom's own ceremony on every call with arguments, and forgetting it gives `command not found` for a command that exists. The tree already says where the command ends: a file cannot have children, so nothing is ambiguous about where the path stops.
+
+**What it costs.** A misspelled argument is passed to the command instead of failing at monom (`monom deploy stagign` runs `deploy stagign`); the command has to reject it. And a word after a command can never reach a deeper path, so a file and a directory cannot share a name at one level and both be commands — which the file tree already rules out.

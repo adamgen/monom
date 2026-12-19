@@ -166,3 +166,131 @@ groups:
         input: mnmd discover
         action: enter
         expect: deploy
+
+  # Temp projects (`files:`) for the gate's and the scan's edge cases.
+  - name: the naming pattern
+    files:
+      monom: ""
+      tool: {executable: true, content: "\x7fELF"}
+      db-migrate: {executable: true, content: "\x7fELF"}
+      sub_command1: {executable: true, content: "\x7fELF"}
+      2fa: {executable: true, content: "\x7fELF"}
+      tool.exe: {executable: true, content: "\x7fELF"}
+      Tool: {executable: true, content: "\x7fELF"}
+      -tool: {executable: true, content: "\x7fELF"}
+      lib.so.1: {executable: true, content: "\x7fELF"}
+    cases:
+      - name: without a shebang only lowercase extensionless names that start with a letter or digit register
+        input: mnmd discover
+        action: enter
+        stdout: |
+          2fa
+          db-migrate
+          sub_command1
+          tool
+
+      - name: check names the rule an unregistered executable failed
+        input: mnmd check
+        action: enter
+        stdout: |
+          warning: [root-contents] executable not registered: -tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: Tool (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: lib.so.1 (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          warning: [root-contents] executable not registered: tool.exe (no shebang, and the name does not match ^[a-z0-9][a-z0-9_-]*$); add a shebang, rename it, or declare it in the monom config file
+          ✔ 4 commands OK (default discovery), 4 warning(s)
+
+  - name: suffix stems
+    files:
+      monom: ""
+      pkg.tar.gz: {executable: true, content: "#!/bin/sh\n"}
+      run_it.d.sh: {executable: true, content: "#!/bin/sh\n"}
+      Weird.BIN: {executable: true, content: "#!/bin/sh\n"}
+      x.: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a script loses only its last suffix, and a trailing dot is not a suffix
+        input: mnmd discover
+        action: enter
+        expect: |
+          Weird
+          pkg.tar
+          run_it.d
+          x.
+
+  - name: noise
+    files:
+      monom: ""
+      deploy: {executable: true, content: "#!/bin/sh\n"}
+      .env: {executable: true, content: "#!/bin/sh\n"}
+      .git/hooks/pre-commit: {executable: true, content: "#!/bin/sh\n"}
+      .hidden/cmd: {executable: true, content: "#!/bin/sh\n"}
+      _private: {executable: true, content: "#!/bin/sh\n"}
+      _lib/cmd: {executable: true, content: "#!/bin/sh\n"}
+      node_modules/cmd: {executable: true, content: "#!/bin/sh\n"}
+      vendor/cmd: {executable: true, content: "#!/bin/sh\n"}
+      __pycache__/cmd: {executable: true, content: "#!/bin/sh\n"}
+      venv/cmd: {executable: true, content: "#!/bin/sh\n"}
+      target/cmd: {executable: true, content: "#!/bin/sh\n"}
+      dist/cmd: {executable: true, content: "#!/bin/sh\n"}
+      readme: "#!/bin/sh\n"
+    cases:
+      - name: hidden, private and dependency entries and non-executables are not registered
+        input: mnmd discover
+        action: enter
+        stdout: deploy
+
+      - name: hidden, private and dependency entries and non-executables are not reported
+        input: mnmd check
+        action: enter
+        stdout: ✔ 1 commands OK (default discovery)
+
+  - name: symlinks
+    files:
+      monom: ""
+      _impl/tool: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a symlink to an executable is registered
+        # _impl is private, so the link is the only way in
+        input: ln -s _impl/tool tool && mnmd discover
+        action: enter
+        stdout: tool
+
+  - name: a repeated declaration
+    files:
+      monom: |
+        _impl/tool
+        _impl/tool
+      _impl/tool: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a declaration repeated is registered once
+        input: mnmd discover
+        action: enter
+        stdout: _impl/tool
+
+  - name: hide pattern matching
+    files:
+      monom: |
+        discover.hide = *.TXT
+        discover.hide = scratch
+        discover.hide = ./tools/wip-*/
+      notes.txt: {executable: true, content: "#!/bin/sh\n"}
+      scratchpad: {executable: true, content: "#!/bin/sh\n"}
+      tools/wip-x/deep: {executable: true, content: "#!/bin/sh\n"}
+      tools/keep: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: hide patterns are case-sensitive, match whole names, and hide a whole matching directory
+        input: mnmd discover
+        action: enter
+        expect: |
+          notes
+          scratchpad
+          tools/keep
+
+  - name: config hook turning suffix stripping off
+    files:
+      monom: {executable: true, content: "#!/bin/sh\ncase \"$1\" in config) echo 'discover.strip-suffix = false' ;; esac\n"}
+      setup.sh: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a config hook can turn suffix stripping off
+        input: mnmd discover
+        action: enter
+        expect: setup.sh

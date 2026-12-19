@@ -287,3 +287,136 @@ cases:
 		`case "c": duplicate env name "A"`,
 	)
 }
+
+func TestLoad_FilesReplaceRootAtTheLevelThatSetsThem(t *testing.T) {
+	cases, err := load(t, `
+root: fixture
+groups:
+  - name: g
+    files:
+      deploy: {content: "#!/bin/sh\n", executable: true}
+      notes.TXT: text
+      .git/:
+    cases:
+      - name: group files
+        input: mnmd discover
+        action: enter
+        expect: deploy
+      - name: case files win
+        files: {}
+        input: mnmd root
+        action: enter
+        expect: ""
+  - name: back to the suite root
+    cases:
+      - name: suite root
+        input: mnmd root
+        action: enter
+        expect: ""
+`)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := []File{
+		{Path: "deploy", Content: "#!/bin/sh\n", Executable: true},
+		{Path: "notes.TXT", Content: "text"},
+		{Path: ".git/"},
+	}
+	if !reflect.DeepEqual(cases[0].Files, want) || cases[0].Root != "" {
+		t.Errorf("group files = %+v root %q, want %+v", cases[0].Files, cases[0].Root, want)
+	}
+	if cases[1].Files == nil || len(cases[1].Files) != 0 {
+		t.Errorf("files: {} must be an empty project, got %#v", cases[1].Files)
+	}
+	if cases[2].Files != nil || cases[2].Root != "fixture" {
+		t.Errorf("suite case: files %v root %q", cases[2].Files, cases[2].Root)
+	}
+}
+
+func TestLoad_FilesAreValidated(t *testing.T) {
+	wantErrors(t, `
+groups:
+  - name: both
+    root: fixture
+    files: {}
+    cases:
+      - {name: a, input: x, action: enter, expect: ""}
+  - name: bad
+    files:
+      /abs: x
+      ../up: x
+      a/../b: x
+      dir/: content
+      n: [1]
+      m: {content: x, executable: maybe, mode: 7}
+      .: x
+      f: x
+      f/g: x
+    cases:
+      - {name: b, input: x, action: enter, expect: ""}
+  - name: not a mapping
+    files: [a]
+    cases:
+      - {name: c, input: x, action: enter, expect: ""}
+`,
+		"set root or files, not both",
+		`file path "/abs" must be relative`,
+		`file path "../up" must be relative`,
+		`file path "a/../b" must be relative`,
+		`directory "dir/" takes no content`,
+		`file "n" must be a string or {content, executable}`,
+		"executable must be true or false",
+		`unknown key "mode"`,
+		"files must be a mapping of path: content",
+		`file path "." must be relative`,
+		`file "f" cannot also hold "f/g"`,
+	)
+}
+
+func TestLoad_RootStaysInsideTheRepo(t *testing.T) {
+	wantErrors(t, `
+groups:
+  - name: up
+    root: ../elsewhere
+    cases:
+      - {name: a, input: x, action: enter, expect: ""}
+  - name: abs
+    root: /tmp
+    cases:
+      - {name: b, input: x, action: enter, expect: ""}
+`,
+		`root "../elsewhere" must be a directory inside the repo`,
+		`root "/tmp" must be a directory inside the repo`,
+	)
+}
+
+func TestLoad_StdoutAndStderrReplaceExpect(t *testing.T) {
+	cases, err := load(t, `
+root: fixture
+cases:
+  - {name: both, input: x, action: enter, stdout: "out\n", stderr: err}
+  - {name: one, input: x, action: enter, stderr: err}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := cases[0]; !c.Split || c.Stdout != "out" || c.Stderr != "err" {
+		t.Errorf("both: %+v", c)
+	}
+	if c := cases[1]; !c.Split || c.Stdout != "" || c.Stderr != "err" {
+		t.Errorf("an omitted stream must be expected empty: %+v", c)
+	}
+	wantErrors(t, `
+root: fixture
+cases:
+  - {name: a, input: x, action: enter, expect: x, stdout: x}
+  - {name: b, input: x, action: tab, stdout: x}
+  - {name: c, input: x, action: keys, tabs: 1, line: x, stderr: x}
+  - {name: d, input: x, action: enter, stdout: [x]}
+`,
+		"give expect (both streams, interleaved) or stdout/stderr, not both",
+		"stdout and stderr apply only to action: enter",
+		"stderr does not apply to action: keys",
+		"stdout must be a string",
+	)
+}

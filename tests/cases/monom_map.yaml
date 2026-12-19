@@ -13,6 +13,11 @@ cases:
     action: enter
     expect: ran scripts/legacy/run_migrations.sh
 
+  - name: a string-form command runs its target
+    input: monom release
+    action: enter
+    expect: ran tools/make_release.sh
+
   - name: an object-form command runs its target
     input: monom deploy
     action: enter
@@ -42,15 +47,20 @@ cases:
     expect: [migrate, seed]
 
 groups:
-  # DEMO (review note 1, not a contract): a complete hook that adds
-  # `mnmd discover` to `mnmd map complete` registers each mapped script
-  # twice, by its map path and by its file path.
-  - name: discover in the complete hook
-    root: fixtures/map-variants/discover-hook
+  - name: arguments through the map
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in
+            complete) mnmd map complete ;;
+            run) shift; mnmd map resolve "$@" ;;
+          esac
+      monom-map.json: '{"go": "scripts/go.sh"}'
+      scripts/go.sh: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
     cases:
-      - name: "DEMO: one mapped script runs from two command paths"
-        input: monom db migrate; monom scripts legacy run_migrations.sh
+      - name: words after a mapped command reach its script
+        input: monom go fast --now
         action: enter
-        expect: |
-          ran scripts/legacy/run_migrations.sh
-          ran scripts/legacy/run_migrations.sh
+        stdout: "[fast][--now]"

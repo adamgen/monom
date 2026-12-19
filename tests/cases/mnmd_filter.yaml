@@ -1,0 +1,37 @@
+# `mnmd filter [word...]`'s stream contract: slash-delimited command paths on
+# stdin, the next level of completions on stdout. What filtering offers is
+# covered through Tab in monom_completion.yaml; these are the cases a typed
+# line cannot produce. filter never exits non-zero.
+
+root: fixtures/demo-project
+shells: [bash, zsh]
+
+cases:
+  - name: with no words filter prints each top-level token once
+    input: printf 'category1/sub1\ncategory1/sub2\ncommand1\n' | mnmd filter
+    action: enter
+    expect: |
+      category1
+      command1
+
+  - name: a path with a space in a segment is silently dropped
+    input: printf 'command1\nmy command/sub\n' | mnmd filter
+    action: enter
+    expect: command1
+
+  - name: input that is only bad paths prints nothing and exits 0
+    input: printf 'my command/sub\nbad path/x\n' | mnmd filter x
+    action: enter
+    expect: ""
+
+  - name: empty stdin prints nothing and exits 0
+    input: mnmd filter </dev/null
+    action: enter
+    expect: ""
+
+  - name: --split takes its words from one text, split on whitespace and taken literally
+    input: printf 'a*/b\na*/c\nab/d\n' | mnmd filter --split "  a*  " ""
+    action: enter
+    expect: |
+      b
+      c

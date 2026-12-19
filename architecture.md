@@ -14,7 +14,7 @@ monom has exactly three entry points — the complete public surface through whi
 
 2. **`monom <Tab>`** — completion. The user presses Tab while typing a `monom` command. The registered completion function runs discovery (`_monom_complete`: the `complete` hook, or `mnmd discover` when the hook prints nothing) and filters it (`mnmd filter`) to populate `COMPREPLY`. See [Completion (Tab press)](#completion-tab-press) for the full flow. This path must be fast and never error mid-typing.
 
-3. **`monom [command...]`** — execution. The user runs a resolved command. The `monom()` function optionally transforms args via the `run` hook, resolves them to an absolute executable path (`mnmd pack`), and `exec`s it. See [Command execution](#command-execution) for the full flow.
+3. **`monom [command...] [args...]`** — execution. The user runs a resolved command. The `monom()` function optionally transforms args via the `run` hook, resolves the leading words to an absolute executable path (`mnmd pack`), and `exec`s it with the words after them as its arguments. See [Command execution](#command-execution) for the full flow.
 
 Entry points 2 and 3 both depend on entry point 1 having run first in the session.
 
@@ -42,6 +42,8 @@ Examples in this codebase:
 ## The Binary: mnmd
 
 There is one compiled Go binary: `mnmd`.
+
+Every message `mnmd` prints is composed by monom. None carries the language runtime's or the operating system's own error text (`exit status 1`, `stat …: not a directory`), so its wording is part of the contract and holds for any implementation.
 
 All subcommands read environment variables at startup — see [Environment Variables](#environment-variables) for the full reference. In shell scripts, the `_monom_cfg` function wrapper runs the config's hooks at call sites (`_monom_cfg complete`); it runs the config only when it is a hook script — see [Shell Files](#shell-files).
 
@@ -147,11 +149,21 @@ Stdin lines with spaces in any path segment are silently ignored and excluded fr
 
 ### `mnmd pack <word...>`
 
-Called by the `monom()` shell function when the user executes a command. Takes the user's space-separated command path as CLI args (e.g. `mnmd pack category1 sub_command1`), joins the tokens with `/` internally, resolves the result against the project root, and prints the absolute path to stdout. The shell then `exec`s that path.
+Called by the `monom()` shell function when the user executes a command. Takes the user's words as CLI args (e.g. `mnmd pack category1 sub_command1 --force`) and walks them from the project root: a word naming a directory descends into it, and the first word naming a file is the command. It prints the command's absolute path to stdout. When words are left after the command, they are the command's arguments, and pack prints a second line: how many words named the command. The shell then `exec`s the path with the remaining words, exactly as typed.
+
+```bash
+$ mnmd pack category1 sub_command1 --force now
+/path/to/project/category1/sub_command1
+2
+```
+
+A word that names nothing is never the start of the arguments: `mnmd pack category1 typo sub_command1` is `command not found: …/category1/typo`. Arguments begin only after a command.
+
+`mnmd pack --split <text>` takes its words from one text instead: a run hook's output, split on whitespace and taken literally. Its second and later lines are then the arguments themselves, one per line, since the caller does not have the words. `mnmd filter --split <text> [word...]` reads its leading words the same way, for the group listing after a hook.
 
 Pack is self-sufficient: it discovers the project root itself (same algorithm as `mnmd root` — see below), validates the file exists and is executable, and prints the absolute path. The shell `monom()` function reduces to a single `exec` call.
 
-When nothing exists at the joined path, pack resolves the last token as a [stripped command name](#mnmd-discover): the one script (an executable file with a shebang) in that directory whose stem is the token (`mnmd pack scripts setup` → `…/scripts/setup.sh`). Two or more such scripts are an `ambiguous command` error naming them. An exact path always wins, so the full file name keeps working. Pack does this without reading the monom config, so it resolves stems even when `discover.strip-suffix` is off.
+When nothing exists at a word's path, pack resolves that word as a [stripped command name](#mnmd-discover): the one script (an executable file with a shebang) in that directory whose stem is the token (`mnmd pack scripts setup` → `…/scripts/setup.sh`). Two or more such scripts are an `ambiguous command` error naming them. An exact path always wins, so the full file name keeps working. Pack does this without reading the monom config, so it resolves stems even when `discover.strip-suffix` is off.
 
 ```bash
 $ mnmd pack category1 sub_command1
@@ -257,9 +269,9 @@ Both subcommands read `monom-map.json` at the project root (discovered via the `
 
 `map complete` prints the map's command paths, slash-delimited and sorted, one per line — the `complete` hook wire format. `map resolve` takes the user's tokens as CLI args (parameters, like pack) and has three outcomes:
 
-- **Command node matched** — prints the target as space-separated path tokens (`scripts legacy run_migrations.sh`), exit 0. This is the `run` hook output format; pack re-joins the tokens with `/`.
+- **Command node matched** — prints the target as space-separated path tokens (`scripts legacy run_migrations.sh`), followed by any words the user typed after the command (its arguments), exit 0. This is the `run` hook output format; pack resolves the target and the shell passes the rest on. The hook's output is one flat line, so an argument containing a space reaches the script as two words.
 - **Category node matched** — exit 3, the payload-free [group signal](#mnmd-pack-word), exactly like pack's directory outcome.
-- **No match** (unknown name, or tokens continuing past a command) — prints nothing, exit 0. Empty output triggers the run-hook fallback, so unresolved tokens drop through to `mnmd pack` against the file tree: **the map is an overlay on the tree, not a replacement.** Mapped legacy scripts and native tree commands coexist, and migrating a script into the tree is just deleting its map entry.
+- **No match** (unknown name) — prints nothing, exit 0. Empty output triggers the run-hook fallback, so unresolved tokens drop through to `mnmd pack` against the file tree: **the map is an overlay on the tree, not a replacement.** Mapped legacy scripts and native tree commands coexist, and migrating a script into the tree is just deleting its map entry.
 
 The author's config file wiring, in full:
 
@@ -274,6 +286,22 @@ esac
 A missing or unparsable map file is a loud error (exit 1, stderr): a config that delegates to `mnmd map` without a valid map is misconfigured. `mnmd check` reports map problems proactively. See `fixtures/brownfield-project/` for a complete runnable example, and `internal/mapfile/TRADEOFFS.md` for the contested decisions.
 
 ---
+
+### `mnmd args [--boolean] [--short <char>] <name> -- [args...]`
+
+For command scripts, in any language: reads one flag from the script's own arguments, so every command parses flags the same way. `X=$(mnmd args x -- "$@")`.
+
+- A value flag is `--name=value`, `--name value`, or `-c value` with `--short c`. It prints the value; an absent flag prints nothing and exits 0, so `${X:-default}` supplies a default.
+- With `--boolean`, `--name` (or `-c`) is true and `--no-name` false. It prints `true` or `false`; absent is `false`.
+- The last occurrence wins. A bare `--` ends the flags; what follows is positional.
+- Errors exit 1 on stderr: a value flag given last without its value, a missing `--`, a name that is not a plain word (letters, digits, `-`, `_`), a `--short` that is not one character.
+
+```bash
+#!/bin/sh
+env=$(mnmd args --short e env -- "$@")
+dry=$(mnmd args --boolean dry-run -- "$@")
+echo "deploying to ${env:-dev}, dry run: $dry"
+```
 
 ### `mnmd install`
 
@@ -418,21 +446,20 @@ The hook's **exit code selects the behavior**:
 | Hook result | `monom()` does |
 | ----------- | -------------- |
 | exit 0, empty stdout | Hook absent, or present and declining. Falls back to the user's original args. These two cases are deliberately indistinguishable. |
-| exit 0, non-empty stdout | Splits the output into words and passes them to `mnmd pack` in place of the original args. |
+| exit 0, non-empty stdout | Passes the output to `mnmd pack --split` in place of the original args: pack splits it into words on whitespace and takes them literally, so a `*`, `?` or `[` in it is never a glob, in either shell. |
 | exit 3 | The group signal: the typed tokens name a category the hook owns (e.g. a command-map category with no directory on disk). Renders the same command-group listing as pack's exit 3 and returns 1. Any hook output is ignored — the signal is payload-free by contract. |
 | other non-zero exit | Hook present and failed. Forwards the hook's stderr to the user, returns the hook's exit code, and does not call `mnmd pack` or exec anything. |
 
 Exit 3 is therefore not available to run hooks as an ordinary failure code — see `internal/cli/TRADEOFFS.md`.
 
-The hook may change the *number* of args — that is its purpose. Because a hook is a separate process, it receives argv but can only emit a flat stdout stream, so `monom()` re-splits that stream before handing it to `pack`:
+The hook may change the *number* of args — that is its purpose. Because a hook is a separate process, it receives argv but can only emit a flat stdout stream, so the stream is split back into words — by `mnmd pack --split`, never by the shell:
 
 ```
 monom db migrate
   → "$@"  = ["db", "migrate"]
   → _monom_cfg run db migrate                   # IN: separate args
         ↳ prints "custom-folder db migrate\n"   # OUT: one flat stream (2 → 3 args)
-  → (monom re-splits the stream)
-  → mnmd pack custom-folder db migrate          # IN: separate args
+  → mnmd pack --split "custom-folder db migrate"  # pack splits the stream
         ↳ resolves custom-folder/db/migrate
 ```
 
@@ -462,6 +489,8 @@ Cost: one unconditional subprocess spawn per invocation, plus one writability ch
 ## Environment Variables
 
 These variables are internal shell↔Go plumbing. They are set by `src/monom` and read by `mnmd`. CLI authors and CLI users do not need to set or know these variables during normal use. The one public affordance is that a user MAY pre-set `$_MONOM_PROJECT_ROOT` to skip automatic project root discovery (useful when working outside a project tree or in a custom wrapper).
+
+What `_setup_monom()` sets — `_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, and a hook-resolved `MONOM_DEBUG_LOG` — is exported for one `monom` invocation or Tab press and then restored to the session's own values. A root discovered in one project is never a pin for the next: after a `cd`, `monom` resolves the new project.
 
 `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`, and `MONOM_CHECK_ROOT_CONTENTS` are intentionally unprefixed — they are user-facing, not internal plumbing.
 
@@ -501,8 +530,9 @@ user runs: monom <args...>
     → _setup_monom                          [resolves root, config path, effective MONOM_DEBUG_LOG]
     → (optional) _monom_cfg run <args...>   [user hook — transforms args; falls back when it exits 0 with no output;
                                              exit 3 → shell renders the command-group listing, returns 1]
-    → mnmd pack <args...>                   [Go — discovers root, joins with /, resolves to absolute path]
-    → exit 0 → shell exec's the resolved path in a subshell
+    → mnmd pack <args...>                   [Go — discovers root, walks the words to a command, prints its path
+                                             (and, when words remain, how many named it)]
+    → exit 0 → shell exec's the resolved path in a subshell, with the remaining words as its arguments
       exit 3 → shell renders the command-group listing, returns 1
       other  → shell forwards pack's stderr, returns 1
 ```

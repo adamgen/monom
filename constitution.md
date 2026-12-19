@@ -94,15 +94,11 @@ monom does not care how the required interface is implemented — shell, Python,
 
 ---
 
-## Principle: Testing Is Layered
+## Principle: The e2e Suite Is the Contract
 
-Logic and surface are tested with different tools and must not be conflated:
+monom's behavior is specified by its end-to-end suite: declarative cases that type a line into a real shell, as close as possible to where completion functions and bindings actually run, and assert on what the user sees — stdout, stderr, exit codes, Tab candidates, the edited line. These cases define what monom promises its users. They make no reference to the implementation language, so any implementation of monom is held to the same suite.
 
-- **Go unit tests** cover Go functions in isolation.
-- **e2e tests** cover the full CLI surface — they spawn the binary, assert on stdout, stderr, and exit codes. These are the contract: they define what monom promises its users.
-- **Completion e2e tests** execute in a shell environment as close as possible to where tab completion functions and bindings actually run.
-
-If something needs a test and it can live in Go, it should. Shell test files are for CLI surface behavior, not internal logic.
+If a behavior is observable from the CLI, it is tested by an e2e case.
 
 ---
 

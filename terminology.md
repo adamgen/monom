@@ -20,7 +20,7 @@ How it works: Organize your executable scripts in a folder structure, optionally
 
 **Registered command** — a command path that is part of the CLI: the `complete` hook's output, or default discovery's gated set plus declarations. Completion, group listings, and `mnmd check` all see exactly the registered set.
 
-**Command packing** — the process by which a command invocation is transformed back into the full path of the executable to run. Implemented by `mnmd pack`, which takes the user's space-separated command tokens as CLI arguments, joins them with `/`, resolves against the project root, and prints the absolute executable path to stdout.
+**Command packing** — the process by which a command invocation is transformed back into the full path of the executable to run. Implemented by `mnmd pack`, which takes the user's space-separated words as CLI arguments, walks them from the project root to the first word that names a file, and prints that executable's absolute path to stdout. The words after it are the command's arguments.
 
 **monom config file** — the optional file named `monom` at the project root, written by the CLI author. Either a **hook script** (an executable file starting with a shebang, exposing optional hooks such as `complete`, `run`, `debug`, `config`) or a **declarative config file** (any other file, including an empty one: command declarations and `key = value` settings, parsed and never run). The shell binding locates it as `<project-root>/monom` and runs a hook script via the internal `_monom_cfg` helper. The internal env var `$_MONOM_USER_CONFIG` holds its resolved path as a shell-to-Go plumbing detail; authors do not need to know or set it.
 

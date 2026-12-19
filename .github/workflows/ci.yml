@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   check:
-    name: make check (Go, shUnit2, YAML cases in bash + zsh, shellcheck)
+    name: make check (Go, YAML cases in bash + zsh, shellcheck)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -41,9 +41,6 @@ jobs:
           go mod download
           (cd tests/harness && go mod download)
 
-      # fmt-check (gofmt, both modules) + vet (both modules) + go test +
-      # shUnit2 e2e suites + YAML cases (incl. real-keypress PTY cases in bash
-      # and zsh) + shellcheck.
       - name: make check
         run: make check
 

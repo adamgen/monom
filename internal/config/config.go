@@ -23,6 +23,7 @@ package config
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -30,6 +31,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/adamgen/monom/internal/cli"
 )
 
 // Kind classifies a monom config file.
@@ -100,7 +103,7 @@ func Load(path string) (*File, error) {
 		return f, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cannot stat monom config file %s: %w", path, err)
+		return nil, fmt.Errorf("monom config file %s: %s", path, cli.Reason(err))
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("monom config file %s is not a regular file", path)
@@ -108,7 +111,7 @@ func Load(path string) (*File, error) {
 
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read monom config file %s: %w", path, err)
+		return nil, fmt.Errorf("monom config file %s: %s", path, cli.Reason(err))
 	}
 
 	if bytes.HasPrefix(content, []byte("#!")) {
@@ -226,7 +229,7 @@ func NormalizeHidePattern(v string) (string, string) {
 		return "", "must be a name or a path inside the project root"
 	}
 	if _, err := path.Match(p, ""); err != nil {
-		return "", "invalid pattern (see path.Match)"
+		return "", "invalid pattern: a [ without its ], or a \\ at the end"
 	}
 	return p, ""
 }
@@ -264,10 +267,15 @@ func RunHook(script, hook string) ([]byte, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("%w: %s", err, msg)
+		var exit *exec.ExitError
+		reason := "could not be run"
+		if errors.As(err, &exit) {
+			reason = fmt.Sprintf("exit %d", exit.ExitCode())
 		}
-		return nil, err
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			reason += ": " + msg
+		}
+		return nil, errors.New(reason)
 	}
 	return stdout.Bytes(), nil
 }

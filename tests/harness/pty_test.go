@@ -115,15 +115,16 @@ type ptySession struct {
 	seen int // offset in raw consumed by the last wait
 }
 
-// startPTY starts an interactive shell set up like a user's rc: cd into root,
-// source src/monom (zsh: after compinit), and waits for the first prompt.
-func startPTY(t *testing.T, repo, root, sh, compdump string, extraEnv []string) *ptySession {
+// startPTY starts an interactive shell set up like a user's rc: cd into
+// root (absolute), source tree's src/monom (zsh: after compinit), and waits
+// for the first prompt.
+func startPTY(t *testing.T, tree, root, sh, compdump string, extraEnv []string) *ptySession {
 	t.Helper()
 	home := t.TempDir()
-	dir := shQuote(filepath.Join(repo, root))
-	src := shQuote(filepath.Join(repo, "src", "monom"))
+	dir := shQuote(root)
+	src := shQuote(filepath.Join(tree, "src", "monom"))
 	env := []string{
-		"HOME=" + home, casePath(repo), "TERM=xterm", "LANG=C.UTF-8",
+		"HOME=" + home, casePath(tree), "TERM=xterm", "LANG=C.UTF-8",
 		fmt.Sprintf("COLUMNS=%d", ptyCols), fmt.Sprintf("LINES=%d", ptyRows),
 	}
 	env = append(env, extraEnv...)
@@ -313,17 +314,24 @@ func indent(s, prefix string) string {
 }
 
 // runKeysCase runs one action: keys case.
-func runKeysCase(t *testing.T, repo, compdump string, c Case, sh string) {
-	s := startPTY(t, repo, c.Root, sh, compdump, caseEnv(repo, c))
-	line := s.press(c.Input, c.Tabs)
+func runKeysCase(t *testing.T, repo, tree, compdump string, c Case, sh string) {
+	dir := caseDir(t, repo, tree, c)
+	x := expander(repo, tree, dir)
+	s := startPTY(t, tree, dir, sh, compdump, caseEnv(x, c))
+	line := s.press(x(c.Input), c.Tabs)
+	wantLine := x(c.WantLine)
 	screen := s.screen()
 	got := asSet(listing(screen))
 
 	var problems []string
-	if line != c.WantLine {
+	if line != wantLine {
 		problems = append(problems, "line differs")
 	}
-	want := asSet(c.Candidates)
+	var want []string
+	for _, w := range c.Candidates {
+		want = append(want, x(w))
+	}
+	want = asSet(want)
 	if c.CheckCandidates && strings.Join(want, "\n") != strings.Join(got, "\n") {
 		problems = append(problems, "candidates differ")
 	}
@@ -332,12 +340,12 @@ func runKeysCase(t *testing.T, repo, compdump string, c Case, sh string) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n  case:   %s  (%s:%d)\n", c.Name, c.File, c.Line)
-	fmt.Fprintf(&b, "  shell:  %s    root: %s    terminal: %dx%d\n", sh, c.Root, ptyCols, ptyRows)
+	fmt.Fprintf(&b, "  shell:  %s    root: %s    terminal: %dx%d\n", sh, rootLabel(c), ptyCols, ptyRows)
 	b.WriteString(envLine(c))
 	fmt.Fprintf(&b, "  input:  %q\n", c.Input)
 	fmt.Fprintf(&b, "  action: keys    tabs: %d\n", c.Tabs)
 	fmt.Fprintf(&b, "  result: %s\n", strings.Join(problems, "; "))
-	fmt.Fprintf(&b, "  line:       expected %q\n              actual   %q\n", c.WantLine, line)
+	fmt.Fprintf(&b, "  line:       expected %q\n              actual   %q\n", wantLine, line)
 	if c.CheckCandidates {
 		fmt.Fprintf(&b, "  candidates: expected %q\n              actual   %q  (as sets)\n", want, got)
 	}

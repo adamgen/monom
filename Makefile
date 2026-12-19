@@ -1,4 +1,4 @@
-.PHONY: help build dist test test-e2e test-cases fmt-check vet lint clean check site-build site-dev
+.PHONY: help build dist test test-cases fmt-check vet lint clean check site-build site-dev
 
 # The case runner is a separate Go module (tests/harness). Workspaces are off
 # so a local go.work can't change how either module resolves dependencies.
@@ -19,14 +19,11 @@ dist: ## Cross-compile the release tarballs and checksums.txt into dist/ (via bu
 test: ## Run Go unit tests (root module; the tests/harness module is separate)
 	go test ./...
 
-# Runs every suite, then fails if any of them failed.
-test-e2e: build ## Run shUnit2 e2e test suites
-	@fail=0; for f in tests/mnmd_*_test tests/monom_*_test; do bash "$$f" || { echo "FAILED: $$f"; fail=1; }; done; exit $$fail
-
-# Runs the harness module's tests: the YAML loader's unit tests and TestCases.
+# Runs the harness module's tests: the YAML loader's unit tests, TestCases
+# (the e2e suite) and TestInstallScript.
 # -count=1: the cases run shells and bin/mnmd, which Go's test cache can't see.
 # One file: CASES=tests/cases/monom_run.yaml make test-cases
-test-cases: build ## Run the declarative CLI cases (tests/cases/*.yaml) in bash and zsh
+test-cases: build ## Run the e2e suite: the declarative cases (tests/cases/*.yaml) in bash and zsh
 	cd $(HARNESS) && go test -count=1 ./...
 
 GO_DIRS = cmd internal $(HARNESS)
@@ -38,7 +35,7 @@ vet: ## Run go vet on both modules
 	go vet ./...
 	cd $(HARNESS) && go vet ./...
 
-SHELL_FILES = build.sh install.sh tests/mnmd_*_test tests/monom_*_test tests/helpers src/monom src/monom.bash $(HARNESS)/testdata/tab.bash
+SHELL_FILES = build.sh install.sh src/monom src/monom.bash $(HARNESS)/testdata/tab.bash
 
 lint: ## Run shellcheck on all shell files (zsh excluded: SC1071)
 	shellcheck $(SHELL_FILES)
@@ -46,9 +43,8 @@ lint: ## Run shellcheck on all shell files (zsh excluded: SC1071)
 clean: ## Remove build artifacts
 	rm -rf bin/mnmd dist
 
-check: build fmt-check vet ## Build, gofmt, vet, test, run e2e suites and cases, and lint
+check: build fmt-check vet ## Build, gofmt, vet, Go unit tests, the e2e cases, and lint
 	go test ./...
-	@$(MAKE) test-e2e
 	@$(MAKE) test-cases
 	shellcheck $(SHELL_FILES)
 

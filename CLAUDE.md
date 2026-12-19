@@ -73,48 +73,27 @@ Run everything with `make check`. See `make help` for the full target list. `tes
 
 ### Conventions
 
-- Go unit tests: `*_test.go`, colocated with the file they test.
-- Declarative CLI cases: `tests/cases/<area>.yaml`, one file per surface, run in bash and zsh by the Go test `TestCases` (`tests/harness/cases_test.go`, run by `make test-cases`). `tests/harness` is a separate Go module holding the test-only dependencies (yaml.v3, creack/pty, vt10x); the root `go.mod` stays dependency-free, so never add them there. Each case is an `input` line, an `action` (`enter`, `tab`, or `keys` for real Tab presses in an interactive shell in a pseudo-terminal), and the expected result (`expect`, or `line`/`candidates` for keys); the project root comes from `root:` at the suite or group level. The harness validates the YAML strictly.
-- shUnit2 e2e tests: one file per surface under `tests/`, named `mnmd_<subcommand>_test` or `monom_<area>_test`.
-- shUnit2 shared helpers: `tests/helpers` — sourced by every test file, never executed directly.
-- shUnit2 test functions: `test_descriptive_name()`.
+- The e2e suite is the declarative cases in `tests/cases/<area>.yaml` (`mnmd_<subcommand>.yaml`, `monom_<area>.yaml`, `mnmd.yaml` for the binary itself), run in bash and zsh by `make test-cases`. It is the specification of monom's behavior and makes no reference to the implementation language; `MONOM_TREE` points it at another build. `tests/README.md` holds the schema and the runner. `tests/harness` is a separate Go module for the test-only dependencies: never add them to the root `go.mod`.
+- Go unit tests: `*_test.go`, colocated with the file they test, only for what no case can reach.
 
 ### What to test where
 
 | What | Tool |
 |---|---|
-| Logic edge cases not observable from the binary surface | Go unit test |
-| Pure function correctness (return values, error messages) | Go unit test |
-| What a user sees after typing a `monom`/`mnmd` line and pressing Enter or Tab | Declarative case (`tests/cases/*.yaml`) |
-| What the line editor does on Tab (inserted text, listing, zsh menu) | Declarative `keys` case (`tests/cases/monom_keys.yaml`) |
-| Full CLI binary surface (stdin, args, stdout, exit codes) | shUnit2 e2e test |
-| Env var integration (`_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_CHECK_ROOT_CONTENTS`) | Declarative case with `env:` when it fits; otherwise shUnit2 e2e test |
-| Cross-package integration (e.g. `pack` calling `root`) | shUnit2 e2e test |
-| Completion candidates in a real shell environment | Declarative case with `action: tab` |
-| Completion registration and function tables | shUnit2 completion e2e test |
-| Shell binding files | shUnit2 test |
+| What a user sees after typing a `monom`/`mnmd` line and pressing Enter: stdout and stderr, exit code, error messages | Declarative `enter` case |
+| `mnmd` subcommands called directly, stdin streams (`printf … \| mnmd filter`), files a command writes (`mnmd install && cat .zshrc`), which debug log was written | Declarative `enter` case, using shell in `input` (one invocation under test per case; see `tests/README.md`) |
+| Env var integration (`_MONOM_PROJECT_ROOT`, `_MONOM_USER_CONFIG`, `MONOM_CHECK_ROOT_CONTENTS`, `MONOM_DEBUG_LOG`, `MONOM_ACTIVE`) | Declarative case with `env:` |
+| Completion candidates in a real shell environment | Declarative `tab` case |
+| What the line editor does on Tab (inserted text, listing, zsh menu) | Declarative `keys` case |
+| Internal edge cases no CLI input reaches (e.g. a directory the user cannot read, slice aliasing) | Go unit test |
 
-**Avoid testing the same scenario in both layers.** Go tests own logic correctness and unreachable-from-outside edge cases (panic recovery, walk stops at filesystem root, non-executable file skipped during walk, empty input). e2e tests own the binary's external contract. If a scenario is equally expressible in both, put it in e2e only.
+**Test each scenario once, and e2e when it can be.** If a behavior is observable from the CLI, it is a case; a Go unit test of the same scenario is a duplicate. Do not test that a function or registration *exists*: a `tab` case fails when completion is not registered, and every `enter` case fails if sourcing `src/monom` prints anything.
 
 Tests are documentation. When a behavior is subtle, the test name is where you say so — not a comment restating the assertion.
 
-### shUnit2 e2e test structure
+### Fixtures and temp projects
 
-Shared fixtures and assertion helpers live in `tests/helpers`, which is sourced by every test file and never executed directly. `fixtures/demo-project/` is a complete, runnable example project; point tests at it rather than building an ad-hoc tree inline. `fixtures/brownfield-project/` routes commands through a command map (`monom-map.json`) beside a native tree command, and `fixtures/map-variants/*` each hold one broken map. `fixtures/hooks-project/` adds a `run` hook (an alias and a deliberate failure) and an empty command group. `fixtures/zero-config-project/` has no monom config file and one executable per discovery-gate outcome, and `fixtures/zero-config-variants/*` are small projects that each have a different monom file (empty, declarations, strict severity, `discover.hide`, suffix stripping, hook scripts). Declarative cases select a fixture with `root:`. A fixture without a monom file resolves to this repository's git root unless the case pins it with `env: {_MONOM_PROJECT_ROOT: "{root}"}`. shUnit2 tests that must write a `monom` file copy the fixture with `make_zero_config_project`; add a new fixture under `fixtures/` rather than generating one inside a case.
-
-Each test file follows this pattern:
-
-```sh
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-MONOMD="$REPO_ROOT/bin/mnmd"
-
-. "$SCRIPT_DIR/helpers"
-
-test_something() { ... }
-
-. "$SHUNIT2"
-```
+Fixtures are the runnable example projects (`fixtures/demo-project/`, `brownfield-project/`, `hooks-project/`, `zero-config-project/`) and the `zero-config-variants/*` that several cases share; they are never written to. A project only one case or group needs is inline `files:`. `tests/README.md` describes both.
 
 ---
 
@@ -126,17 +105,17 @@ test_something() { ... }
 make help     # list all targets
 make build    # compiles bin/mnmd via ./build.sh (version-stamped; build.sh needs only Go)
 make dist     # ./build.sh dist: the release tarballs + checksums.txt in dist/
-make check    # build + gofmt + go vet + go test + shUnit2 e2e + declarative cases + shellcheck
+make check    # build + gofmt + go vet + go test + the e2e cases + shellcheck
 ```
 
 ### Add a mnmd subcommand
 
-Current subcommands: `filter`, `root`, `pack`, `discover`, `check`, `install`, `map`, `version`.
+Current subcommands: `filter`, `root`, `pack`, `discover`, `check`, `install`, `map`, `args`, `version`.
 
-1. Add or update the logic package under `internal/<subcommand>/` with a `*_test.go` covering edge cases not testable from outside the binary
-2. Wire the dispatch in `cmd/mnmd/main.go` and add the subcommand to `usage()`
+1. Add or update the logic package under `internal/<subcommand>/`; add a `*_test.go` only for edge cases no CLI input reaches
+2. Wire the dispatch in `cmd/mnmd/main.go`, add the subcommand to `usage()`, and add it to the completion list in `src/monom.bash` and `src/monom.zsh`
 3. Return errors that carry their exit code — use `cli.WrapError` or a type embedding the registry's codes; never call `os.Exit` with a literal
-4. Add or update `tests/mnmd_<subcommand>_test` covering stdin, args, stdout, exit codes, and env var integration
+4. Add or update `tests/cases/mnmd_<subcommand>.yaml` covering stdin, args, stdout, stderr, exit codes, and env var integration
 5. Document the contract in `architecture.md`; if a design alternative was rejected, add a `TRADEOFFS.md` entry in the package
 6. Run `make check`
 
@@ -166,8 +145,8 @@ Before completing any task:
 
 - [ ] No logic added to shell files
 - [ ] No new subprocess roundtrips on the completion or run path
-- [ ] Go unit tests added for any new Go logic
-- [ ] shUnit2 e2e test added or updated if CLI behavior changed
+- [ ] Declarative cases added or updated if CLI behavior changed
+- [ ] Go unit tests only for what no case can reach, and none duplicating a case
 - [ ] `make check` passes
 - [ ] No new required subcommands added to the user config interface (amendment required — see `constitution.md`)
 - [ ] Terminology from `terminology.md` used consistently (do not redefine terms inline)

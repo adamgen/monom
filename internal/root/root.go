@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/adamgen/monom/internal/cli"
 )
 
 // ConfigFileName is the name of the monom config file that marks a project
@@ -37,13 +39,13 @@ func FindProjectRoot() (string, error) {
 
 	pwd, err := os.Getwd()
 	if err != nil {
-		return "", fmt.Errorf("cannot determine working directory: %w", err)
+		return "", fmt.Errorf("cannot determine working directory: %s", cli.Reason(err))
 	}
 
 	// Resolve symlinks in pwd so the walk and returned path are consistent.
 	pwd, err = filepath.EvalSymlinks(pwd)
 	if err != nil {
-		return "", fmt.Errorf("cannot resolve working directory: %w", err)
+		return "", fmt.Errorf("cannot resolve working directory: %s", cli.Reason(err))
 	}
 
 	gitRoot := ""

@@ -12,7 +12,7 @@ monom is built on a few hard principles:
 - **Minimize subprocess roundtrips.** Every process boundary must justify its existence. Pipes and subprocesses are used only when there is no alternative.
 - **Language-agnostic commands.** Commands can be shell, Python, Node, Ruby — anything with a shebang. monom doesn't care how your scripts are written.
 - **Speed is non-negotiable.** Tab completion must feel instant. monom's own overhead should be imperceptible.
-- **Testability by design.** Go logic is unit-tested in Go. CLI surface behavior is tested end-to-end with shUnit2. The two layers never conflate.
+- **Testability by design.** Everything a user can observe is specified by declarative end-to-end cases (`tests/cases/*.yaml`) that run in real bash and zsh, independent of the implementation language. Go unit tests cover only what the binary cannot show.
 
 ## Install
 
@@ -52,6 +52,8 @@ monom scans the project for executables and turns them into the command tree. On
 Hidden and `_`-prefixed files and directories, `node_modules`, `vendor`, `__pycache__`, `venv`, `target`, `dist`, and nested monom projects are never scanned. To hide more, add `discover.hide = <pattern>` lines to the `monom` file (or print them from a hook script's `config` hook). A pattern without a `/` matches a name at any depth; one with a `/` matches a path from the root. Both use `path.Match` globs. A declared path is registered even when a pattern hides it. `mnmd discover` prints the registered commands.
 
 A script's command name drops its file suffix: `scripts/setup.sh` is `monom scripts setup`, and the full `monom scripts setup.sh` still runs it. Only scripts, executables with a shebang, are stripped. When two scripts share a name (`build.sh`, `build.py`) both keep their suffix. When the name is already taken (`db.sh` beside a `db/` folder) the existing entry wins and the script is not registered. `mnmd check` reports both as errors. To keep every suffix, set `discover.strip-suffix = false`.
+
+**Arguments.** Words after a command are its arguments: `monom scripts setup --fast now` runs `scripts/setup.sh --fast now`. A command script reads its flags with `mnmd args`, the same way in any language: `env=$(mnmd args --short e env -- "$@")` gives the value of `--env prod`, `--env=prod` or `-e prod`, and `mnmd args --boolean dry-run -- "$@"` prints `true` or `false`.
 
 **How the root is found**, first match wins: `$_MONOM_PROJECT_ROOT` (what an alias pins), the nearest directory upward containing a file named `monom`, the nearest git root. The current directory alone is never a root.
 

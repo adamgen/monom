@@ -50,7 +50,7 @@ A build-time constant would be more robust still, but it requires the build to k
 
 **Rejected:** reimplementing shell detection and rc editing in the shell script.
 
-**Why.** Two implementations of "which rc file, and is the line there" would drift. The Go one is unit-tested and is what users of a checkout run anyway.
+**Why.** Two implementations of "which rc file, and is the line there" would drift. The Go one is covered by the e2e cases and is what users of a checkout run anyway.
 
 **What it costs.** The installer depends on the binary it just downloaded running on the machine, which it checks first (`mnmd version`) before replacing an existing install. An rc line written by hand under another spelling (`~`, `$HOME`) isn't recognised by `mnmd install`, so it adds its own line next to it.
 

@@ -5,7 +5,9 @@
 # _monom_completion — bash completion handler registered via `complete -F`.
 # Always exits 0 and never writes to stderr; completion is interactive and
 # any noise mid-typing degrades the user experience.
-_monom_completion() {
+_monom_completion() { _monom_scoped _monom_bash_complete; }
+
+_monom_bash_complete() {
   COMPREPLY=()
   _monom_log "[bash] completion triggered: words=(${COMP_WORDS[*]})"
   if ! _setup_monom 2>/dev/null; then
@@ -28,7 +30,7 @@ complete -F _monom_completion monom
 # Completes the first argument with the list of known mnmd subcommands.
 _mnmd_completion() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
-  local subcommands="filter root pack discover check install map completion"
+  local subcommands="filter root pack discover check install map args version"
   # Only complete the first positional argument (subcommand slot).
   if [[ "${COMP_CWORD}" -eq 1 ]]; then
     # shellcheck disable=SC2207

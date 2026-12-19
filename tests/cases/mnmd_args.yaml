@@ -1,0 +1,88 @@
+# `mnmd args [--boolean] [--short <char>] <name> -- [args...]`: a command
+# script reads one flag from its own arguments, `X=$(mnmd args x -- "$@")`.
+# A value flag prints its value, or nothing when absent; a boolean prints true
+# or false. The last occurrence wins, and a bare -- ends the flags.
+# How a command gets its arguments is in monom_run.yaml.
+
+root: fixtures/demo-project
+shells: [bash, zsh]
+
+cases:
+  - name: --name=value gives the value
+    input: mnmd args env -- --env=prod
+    action: enter
+    stdout: prod
+
+  - name: --name followed by a word gives that word
+    input: mnmd args env -- one --env prod two
+    action: enter
+    stdout: prod
+
+  - name: a short alias reads -c value
+    input: mnmd args --short e env -- -e prod
+    action: enter
+    stdout: prod
+
+  - name: a value may contain spaces and an equals sign
+    input: mnmd args msg -- "--msg=a = b"
+    action: enter
+    stdout: a = b
+
+  - name: an absent value flag prints nothing and succeeds
+    input: mnmd args env -- --other x
+    action: enter
+    stdout: ""
+
+  - name: the last occurrence wins
+    input: mnmd args env -- --env dev --env=prod
+    action: enter
+    stdout: prod
+
+  - name: a flag after a bare -- is positional, not a flag
+    input: mnmd args env -- -- --env prod
+    action: enter
+    stdout: ""
+
+  - name: a value flag at the end without its value is an error
+    input: mnmd args env -- --env
+    action: enter
+    exit: 1
+    stderr: "mnmd args: --env needs a value"
+
+  - name: a boolean flag given is true
+    input: mnmd args --boolean force -- x --force
+    action: enter
+    stdout: "true"
+
+  - name: a boolean flag absent is false
+    input: mnmd args --boolean force -- x
+    action: enter
+    stdout: "false"
+
+  - name: --no-name makes a boolean false, and the last occurrence wins
+    input: mnmd args --boolean force -- --force --no-force
+    action: enter
+    stdout: "false"
+
+  - name: a boolean's short alias is true
+    input: mnmd args --boolean --short f force -- -f
+    action: enter
+    stdout: "true"
+
+  - name: without -- the arguments to search are missing
+    input: mnmd args env
+    action: enter
+    exit: 1
+    stderr: "mnmd args: usage: mnmd args [--boolean] [--short <char>] <name> -- [args...]"
+
+  - name: a flag name must be a plain word
+    input: mnmd args "a b" --
+    action: enter
+    exit: 1
+    stderr: 'mnmd args: invalid flag name "a b": use letters, digits, - and _'
+
+  - name: a short alias is one character
+    input: mnmd args --short ee env --
+    action: enter
+    exit: 1
+    stderr: "mnmd args: --short takes one character"

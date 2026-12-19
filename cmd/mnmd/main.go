@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/adamgen/monom/internal/args"
 	"github.com/adamgen/monom/internal/check"
 	"github.com/adamgen/monom/internal/cli"
 	"github.com/adamgen/monom/internal/config"
@@ -56,6 +57,8 @@ func main() {
 		err = runInstall()
 	case "map":
 		err = runMap()
+	case "args":
+		err = runArgs()
 	case "version", "--version":
 		fmt.Println(version)
 		return
@@ -71,7 +74,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: mnmd <subcommand> [args...]")
-	fmt.Fprintln(os.Stderr, "subcommands: filter, root, pack, discover, check, install, map, version")
+	fmt.Fprintln(os.Stderr, "subcommands: filter, root, pack, discover, check, install, map, args, version")
 }
 
 // checkNudge prints a hint to stderr when the shell integration is not active
@@ -111,7 +114,7 @@ func handleError(sub string, err error) {
 func runFilter() {
 	defer func() { recover() }() //nolint:errcheck
 
-	words := os.Args[2:]
+	words := splitWords(os.Args[2:])
 
 	var commands []string
 	scanner := bufio.NewScanner(os.Stdin)
@@ -143,10 +146,21 @@ func runRoot() error {
 	return nil
 }
 
+// splitWords returns a subcommand's words. `--split <text>` first stands for
+// the words of text, split on whitespace and taken literally: how monom hands
+// over a run hook's flat output, so no shell expands a * or ? in it.
+func splitWords(argv []string) []string {
+	if len(argv) >= 2 && argv[0] == "--split" {
+		return append(strings.Fields(argv[1]), argv[2:]...)
+	}
+	return argv
+}
+
 func runPack() error {
-	words := os.Args[2:]
+	split := len(os.Args) > 2 && os.Args[2] == "--split"
+	words := splitWords(os.Args[2:])
 	debuglog.Log("[mnmd pack] words=(%s)", strings.Join(words, " "))
-	absPath, err := pack.Pack(words)
+	absPath, used, err := pack.Pack(words)
 	if err != nil {
 		var ge *pack.GroupError
 		if errors.As(err, &ge) {
@@ -156,8 +170,20 @@ func runPack() error {
 		debuglog.Log("[mnmd pack] failed: %v", err)
 		return cli.WrapError(err)
 	}
-	debuglog.Log("[mnmd pack] resolved: %s", absPath)
+	debuglog.Log("[mnmd pack] resolved: %s (%d of %d words)", absPath, used, len(words))
 	fmt.Println(absPath)
+	switch {
+	case used == len(words):
+	case split:
+		// The caller has only the text: print the arguments, one per line.
+		// Split words hold no whitespace, so a line is exactly one word.
+		for _, w := range words[used:] {
+			fmt.Println(w)
+		}
+	default:
+		// The caller has the words: say how many named the command.
+		fmt.Println(used)
+	}
 	return nil
 }
 
@@ -273,10 +299,27 @@ func runMap() error {
 	}
 }
 
+// runArgs prints one flag's value from a command script's arguments. A value
+// flag that is absent prints nothing; a boolean prints true or false.
+func runArgs() error {
+	spec, rest, err := args.ParseSpec(os.Args[2:])
+	if err != nil {
+		return cli.WrapError(err)
+	}
+	value, found, err := args.Lookup(spec, rest)
+	if err != nil {
+		return cli.WrapError(err)
+	}
+	if found || spec.Boolean {
+		fmt.Println(value)
+	}
+	return nil
+}
+
 func runInstall() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return cli.WrapError(fmt.Errorf("could not determine binary path: %w", err))
+		return cli.WrapError(errors.New("could not determine the binary's own path"))
 	}
 	if err := install.Run(exe); err != nil {
 		return cli.WrapError(err)

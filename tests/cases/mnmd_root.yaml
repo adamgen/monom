@@ -1,0 +1,89 @@
+# `mnmd root`, first match wins: $_MONOM_PROJECT_ROOT when it names a
+# directory (what an alias pins); else the nearest directory upward from $PWD
+# holding a file named `monom`; else the nearest git root (a `.git` directory
+# or file). The working directory itself is never a fallback.
+# The `files:` groups run in a temp directory outside any project or git repo.
+
+shells: [bash, zsh]
+
+groups:
+  - name: monom file
+    root: fixtures/demo-project
+    cases:
+      - name: the directory holding the monom file is the root, even inside a git repo
+        input: mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: the walk finds the monom file from a subdirectory
+        input: cd infra/cloud && mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: a pinned root wins over the walk and needs no monom file
+        env: {_MONOM_PROJECT_ROOT: "{repo}/fixtures/zero-config-project"}
+        input: mnmd root
+        action: enter
+        expect: "{repo}/fixtures/zero-config-project"
+
+      - name: a pin that does not exist is ignored
+        env: {_MONOM_PROJECT_ROOT: "{root}/no-such-dir"}
+        input: mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: a pin to a regular file is ignored
+        env: {_MONOM_PROJECT_ROOT: "{root}/monom"}
+        input: mnmd root
+        action: enter
+        expect: "{root}"
+
+  - name: nested projects
+    root: fixtures/zero-config-variants/empty-monom
+    cases:
+      - name: the nearest monom file wins, and an empty one is a marker
+        input: cd sub && mnmd root
+        action: enter
+        expect: "{root}/sub"
+
+  - name: no monom file
+    root: fixtures/zero-config-project
+    cases:
+      - name: without a monom file the git root is the root
+        input: mnmd root
+        action: enter
+        expect: "{repo}"
+
+  - name: outside any project
+    files: {}
+    cases:
+      - name: without a monom file or git repo there is no root
+        input: mnmd root
+        action: enter
+        exit: 1
+        expect: "mnmd root: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+
+      - name: a directory named monom is not a marker
+        files: {monom/: }
+        input: mnmd root
+        action: enter
+        exit: 1
+        expect: "mnmd root: no monom project root found (no 'monom' file or git repository in {root} or any parent, and $_MONOM_PROJECT_ROOT is unset)"
+
+      - name: a git directory marks the root when there is no monom file
+        files: {.git/: , a/b/: }
+        input: cd a/b && mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: a git file marks a worktree or submodule root
+        files: {.git: "gitdir: /elsewhere\n", a/: }
+        input: cd a && mnmd root
+        action: enter
+        expect: "{root}"
+
+      - name: a monom file further up beats a nearer git root
+        files: {monom: "", repo/.git/: }
+        input: cd repo && mnmd root
+        action: enter
+        expect: "{root}"

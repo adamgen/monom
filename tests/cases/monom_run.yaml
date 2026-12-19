@@ -45,7 +45,33 @@ cases:
       monom: monom
       available: db, infra, release
 
+  - name: an unknown command forwards pack's error
+    input: monom nope
+    action: enter
+    exit: 1
+    expect: "mnmd pack: command not found: {root}/nope"
+
+  - name: an unknown command never falls back to a group listing
+    input: monom infra nope
+    action: enter
+    exit: 1
+    expect: "mnmd pack: command not found: {root}/infra/nope"
+
 groups:
+  - name: outside any project
+    files: {}
+    cases:
+      - name: outside a project monom says so and fails
+        input: monom release
+        action: enter
+        exit: 1
+        expect: "monom: no project root found"
+
+      - name: outside a project tab offers nothing, silently
+        input: "monom "
+        action: tab
+        expect: []
+
   # fixtures/hooks-project: `run` aliases `dbm` to `db migrate`, fails for
   # `explode`, and answers `virt` with the group signal; `empty/` is a group
   # with no commands.
@@ -85,3 +111,179 @@ groups:
         input: "monom "
         action: tab
         expect: [db, explode, release, virt]
+
+  - name: executed command
+    files:
+      monom: ""
+      fail: {executable: true, content: "#!/bin/sh\necho failing >&2\nexit 5\n"}
+      bye: {executable: true, content: "#!/bin/sh\ncd /\nexit 0\n"}
+      rel: {executable: true, content: "#!/bin/sh\necho ran rel in \"$PWD\"\n"}
+      upper: {executable: true, content: "#!/bin/sh\ntr a-z A-Z\n"}
+      show: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
+      nested/show: {executable: true, content: "#!/bin/sh\nprintf 'nested[%s]' \"$@\"; echo\n"}
+      env.sh:
+        executable: true
+        content: |
+          #!/bin/sh
+          target=$(mnmd args --short e env -- "$@")
+          dry=$(mnmd args --boolean dry-run -- "$@")
+          echo "deploying to ${target:-dev}, dry run: $dry"
+    cases:
+      - name: the executed command's exit status is monom's
+        input: monom fail
+        action: enter
+        exit: 5
+        stderr: failing
+
+      - name: a command cannot exit or change directory in the calling shell
+        input: monom bye && monom bye && pwd
+        action: enter
+        stdout: "{root}"
+
+      - name: monom resolves the project from a subdirectory and runs the command there
+        input: mkdir sub && cd sub && monom rel
+        action: enter
+        stdout: ran rel in {root}/sub
+
+      - name: words after a command reach it as its arguments, exactly as typed
+        input: monom show a "b c" -- -x
+        action: enter
+        stdout: "[a][b c][--][-x]"
+
+      - name: a nested command gets the words after its path
+        input: monom nested show one
+        action: enter
+        stdout: nested[one]
+
+      - name: a command reads its flags with mnmd args
+        input: monom env --dry-run -e prod
+        action: enter
+        stdout: "deploying to prod, dry run: true"
+
+      - name: mnmd args gives nothing for an absent flag and false for an absent boolean
+        input: monom env
+        action: enter
+        stdout: "deploying to dev, dry run: false"
+
+      - name: the command reads the caller's stdin
+        input: echo hi | monom upper
+        action: enter
+        stdout: HI
+
+  - name: run hook statuses
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in run) shift
+            case "$1" in
+              seven) echo nope >&2; exit 7 ;;
+              grp)   echo ignored; exit 3 ;;
+              fast)  echo tools lint fast ;;
+            esac ;;
+          esac
+      tools/lint/fast: {executable: true, content: "#!/bin/sh\necho ran tools/lint/fast\n"}
+    cases:
+      - name: a run hook failing with another code surfaces that code
+        input: monom seven
+        action: enter
+        exit: 7
+        stderr: |
+          monom: run hook failed (exit 7)
+          nope
+
+      - name: run hook output is ignored on the group signal
+        input: monom grp
+        action: enter
+        exit: 1
+        stderr: "monom: 'grp' is a command group"
+
+      - name: a run hook can grow one token into three
+        input: monom fast
+        action: enter
+        stdout: ran tools/lint/fast
+
+  - name: a pinned root
+    root: fixtures/demo-project
+    env: {_MONOM_PROJECT_ROOT: "{root}"}
+    cases:
+      - name: a pinned root runs its commands from any directory
+        input: cd / && monom infra cloud deploy
+        action: enter
+        expect: deploying to cloud...
+
+  - name: two projects
+    files:
+      a/monom: ""
+      a/hello: {executable: true, content: "#!/bin/sh\necho hello from a\n"}
+      b/monom: ""
+      b/hello: {executable: true, content: "#!/bin/sh\necho hello from b\n"}
+    cases:
+      - name: after a cd monom runs the new project's commands
+        input: cd a && monom hello && cd ../b && monom hello
+        action: enter
+        expect: |
+          hello from a
+          hello from b
+
+      - name: a pin given for one call does not outlast it
+        input: cd a && _MONOM_PROJECT_ROOT={root}/b monom hello && monom hello
+        action: enter
+        expect: |
+          hello from b
+          hello from a
+
+  # The hook's output is taken literally in both shells: a *, ? or [...] in
+  # it is never expanded against the files in the current directory, which
+  # here are the project's own and would match.
+  - name: literal run hook output
+    files:
+      monom:
+        executable: true
+        content: |
+          #!/bin/sh
+          case "$1" in run) shift
+            case "$1" in
+              star)  echo 'rel*' ;;
+              quest) echo 'rel?ase' ;;
+              class) echo '[r]elease' ;;
+              pass)  echo 'show rel* [x] --y' ;;
+              grp)   echo '  tools  ' ;;
+            esac ;;
+          esac
+      release: {executable: true, content: "#!/bin/sh\necho ran release\n"}
+      release-notes: {executable: true, content: "#!/bin/sh\necho ran release-notes\n"}
+      show: {executable: true, content: "#!/bin/sh\nprintf '[%s]' \"$@\"; echo\n"}
+      tools/lint: {executable: true, content: "#!/bin/sh\n"}
+    cases:
+      - name: a * in run hook output is not a glob
+        input: monom star
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/rel*"
+
+      - name: a ? in run hook output is not a glob
+        input: monom quest
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/rel?ase"
+
+      - name: a bracket expression in run hook output is not a glob
+        input: monom class
+        action: enter
+        exit: 1
+        stderr: "mnmd pack: command not found: {root}/[r]elease"
+
+      - name: arguments in run hook output reach the command literally
+        input: monom pass
+        action: enter
+        stdout: "[rel*][[x]][--y]"
+
+      - name: a group named by run hook output is listed, whatever whitespace surrounds it
+        input: monom grp
+        action: enter
+        exit: 1
+        stderr: |
+          monom: 'tools' is a command group
+          available: lint

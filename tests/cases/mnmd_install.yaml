@@ -1,0 +1,107 @@
+# `mnmd install`: picks the rc file from $SHELL (~/.zshrc for zsh;
+# ~/.bash_profile for bash when it exists, else ~/.bashrc) and appends one
+# `source` line for the src/monom beside the running binary, here
+# {tree}/src/monom. HOME is the case's temp directory.
+# install.sh, which downloads a release and then runs this, is tested by
+# TestInstallScript (tests/harness/install_test.go).
+
+shells: [bash, zsh]
+files: {}
+env:
+  HOME: "{root}"
+
+cases:
+  - name: zsh gets a source line in .zshrc
+    env: {SHELL: /bin/zsh}
+    input: mnmd install && cat .zshrc
+    action: enter
+    expect: |
+      added to {root}/.zshrc
+      restart your shell or run: source {root}/.zshrc
+      source "{tree}/src/monom"
+
+  - name: a second install changes nothing
+    env: {SHELL: /bin/zsh}
+    input: mnmd install >/dev/null && mnmd install && cat .zshrc
+    action: enter
+    expect: |
+      already installed
+      source "{tree}/src/monom"
+
+  - name: without the shell integration install gives no hint
+    env: {SHELL: /bin/zsh}
+    input: env -u MONOM_ACTIVE mnmd install >/dev/null
+    action: enter
+    expect: ""
+
+  - name: bash without a .bash_profile uses .bashrc, starting a new line after unterminated content
+    env: {SHELL: /bin/bash}
+    files:
+      .bashrc: "# mine"
+    input: mnmd install && cat .bashrc
+    action: enter
+    expect: |
+      added to {root}/.bashrc
+      restart your shell or run: source {root}/.bashrc
+      # mine
+      source "{tree}/src/monom"
+
+  - name: bash with a .bash_profile uses it, and a commented-out source line does not count
+    env: {SHELL: /usr/local/bin/bash}
+    files:
+      .bash_profile: |
+        # source "{tree}/src/monom"
+    input: mnmd install && cat .bash_profile && ls -A
+    action: enter
+    expect: |
+      added to {root}/.bash_profile
+      restart your shell or run: source {root}/.bash_profile
+      # source "{tree}/src/monom"
+      source "{tree}/src/monom"
+      .bash_profile
+
+  - name: any other shell is refused
+    env: {SHELL: /usr/bin/fish}
+    input: mnmd install
+    action: enter
+    exit: 1
+    stderr: 'mnmd install: unsupported shell: "/usr/bin/fish" (only zsh and bash are supported)'
+
+  - name: a refused shell writes nothing
+    env: {SHELL: /usr/bin/fish}
+    input: mnmd install 2>/dev/null || ls -A
+    action: enter
+    expect: ""
+
+  - name: an unset SHELL is refused
+    env: {SHELL: ""}
+    input: mnmd install
+    action: enter
+    exit: 1
+    expect: 'mnmd install: unsupported shell: "" (only zsh and bash are supported)'
+
+  - name: with both .bash_profile and .bashrc, bash uses .bash_profile
+    env: {SHELL: /bin/bash}
+    files: {.bash_profile: "", .bashrc: ""}
+    input: mnmd install >/dev/null && grep -c monom .bash_profile .bashrc
+    action: enter
+    expect: |
+      .bash_profile:1
+      .bashrc:0
+
+  - name: a source line already in .bash_profile is already installed
+    env: {SHELL: /bin/bash}
+    files:
+      .bash_profile: |
+        source "{tree}/src/monom"
+    input: mnmd install && ls -A
+    action: enter
+    expect: |
+      already installed
+      .bash_profile
+
+  - name: install through a symlinked mnmd writes the real src/monom path
+    env: {SHELL: /bin/zsh}
+    input: ln -s "{tree}/bin/mnmd" mnmd-link && ./mnmd-link install >/dev/null && cat .zshrc
+    action: enter
+    expect: source "{tree}/src/monom"
